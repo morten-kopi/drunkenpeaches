@@ -178,7 +178,8 @@ Tenant = **club/chapter**. Isolation is enforced at the **database** via Postgre
   are on the scale. Answering again replaces the answers. The committee reads
   all of them, a member their own. The members' page is
   `/c/<club>/lunches/<id>/questionnaire` (the link the secretary shares in
-  WhatsApp), the committee's results are at `…/questionnaire/results`. The
+  WhatsApp), the committee's results are at `…/questionnaire/results`: the
+  totals and the comments, without names, times or anyone's own ratings. The
   overall score is each member's weighted average of the ratings, averaged
   over the members who answered (`lib/questionnaire.ts`). Venues show the
   same scores, pooled over every answer to their lunches: on each venue's
