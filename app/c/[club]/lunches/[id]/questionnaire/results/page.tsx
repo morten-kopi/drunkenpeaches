@@ -4,15 +4,13 @@ import { notFound } from "next/navigation";
 import { ClipboardListIcon } from "lucide-react";
 import { getClubContext } from "@/lib/club-context";
 import { createClient } from "@/lib/supabase/server";
-import { fmtDate, fmtDateTime } from "@/lib/format";
+import { fmtDate } from "@/lib/format";
 import {
   average,
-  choiceOption,
   choiceQuestions,
   fmtScore,
   hasQuestionnaire,
   mayAnswer,
-  optionLabel,
   questionnaireFor,
   questionnairePath,
   ratingQuestions,
@@ -31,13 +29,12 @@ import { PageHeader } from "@/components/page-header";
 import { EmptyState } from "@/components/empty-state";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { ChoicePie, choiceColor } from "@/components/choice-pie";
+import { ChoicePie } from "@/components/choice-pie";
 
 export const metadata: Metadata = { title: "Questionnaire answers" };
 
-type ResponseRow = QuestionnaireResponse & {
-  memberships: Pick<Membership, "full_name"> | null;
-};
+/** No names or times: the page shows totals and unattributed comments only. */
+type ResponseRow = Pick<QuestionnaireResponse, "membership_id" | "answers">;
 
 type SignupRow = Pick<Signup, "membership_id" | "status" | "attended"> & {
   memberships: Pick<Membership, "full_name"> | null;
@@ -89,9 +86,10 @@ export default async function QuestionnaireResultsPage({
     questionnaireFor(supabase, lunch),
     supabase
       .from("questionnaire_responses")
-      .select("*, memberships(full_name)")
+      .select("membership_id, answers")
       .eq("lunch_id", lunch.id)
-      .order("updated_at", { ascending: false }),
+      // Random ids, so the order of the comments doesn't show who wrote last.
+      .order("id"),
     supabase
       .from("signups")
       .select("membership_id, status, attended, memberships(full_name)")
@@ -125,6 +123,14 @@ export default async function QuestionnaireResultsPage({
   const ratings = ratingQuestions(form.questions);
   const choices = choiceQuestions(form.questions);
   const texts = form.questions.filter((q) => q.type === "text");
+  const comments = texts
+    .map((q) => ({
+      question: q,
+      entries: responses.flatMap((r) =>
+        r.answers[q.key] ? [String(r.answers[q.key])] : []
+      ),
+    }))
+    .filter((c) => c.entries.length > 0);
   const max = scaleMax(form.questions);
   const scores = responses
     .map((r) => weightedScore(form.questions, r.answers))
@@ -235,86 +241,33 @@ export default async function QuestionnaireResultsPage({
         </section>
       ) : null}
 
-      <section className="space-y-4">
-        <h2 className="text-h2 text-foreground">Answers</h2>
-        {responses.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No answers yet.</p>
-        ) : (
-          <ul className="space-y-3">
-            {responses.map((r) => {
-              const score = weightedScore(form.questions, r.answers);
-              return (
-                <li key={r.id}>
-                  <Card className="gap-3 p-5">
-                    <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-                      <p className="font-medium text-foreground">
-                        {r.memberships?.full_name ?? "Unknown"}
-                      </p>
-                      <p className="text-sm text-muted-foreground">
-                        {score != null ? (
-                          <span className="mr-3 font-medium text-foreground tabular-nums">
-                            {fmtScore(score)}
-                          </span>
-                        ) : null}
-                        {fmtDateTime(r.updated_at, ctx.club.timezone)}
-                      </p>
-                    </div>
-                    {ratings.length + choices.length > 0 ? (
-                      <dl className="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
-                        {ratings.map((q) => (
-                          <div key={q.key} className="flex justify-between gap-3">
-                            <dt className="text-muted-foreground">{q.label}</dt>
-                            <dd className="shrink-0 text-foreground">
-                              {r.answers[q.key] != null
-                                ? `${r.answers[q.key]}. ${optionLabel(q, r.answers[q.key])}`
-                                : "–"}
-                            </dd>
-                          </div>
-                        ))}
-                        {choices.map((q) => {
-                          const picked = choiceOption(q, r.answers[q.key]);
-                          return (
-                            <div key={q.key} className="flex justify-between gap-3">
-                              <dt className="text-muted-foreground">{q.label}</dt>
-                              <dd className="flex shrink-0 items-center gap-1.5 text-foreground">
-                                {picked ? (
-                                  <span
-                                    className="size-2.5 rounded-full"
-                                    style={{
-                                      background: choiceColor(
-                                        picked.color,
-                                        q.options.indexOf(picked)
-                                      ),
-                                    }}
-                                    aria-hidden
-                                  />
-                                ) : null}
-                                {picked?.label ?? r.answers[q.key] ?? "–"}
-                              </dd>
-                            </div>
-                          );
-                        })}
-                      </dl>
-                    ) : null}
-                    {texts.map((q) =>
-                      r.answers[q.key] ? (
-                        <div key={q.key} className="space-y-1">
-                          {texts.length > 1 ? (
-                            <p className="text-xs text-muted-foreground">{q.label}</p>
-                          ) : null}
-                          <p className="text-sm whitespace-pre-line text-foreground/90">
-                            {String(r.answers[q.key])}
-                          </p>
-                        </div>
-                      ) : null
-                    )}
-                  </Card>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </section>
+      {texts.length > 0 ? (
+        <section className="space-y-4">
+          <h2 className="text-h2 text-foreground">Comments</h2>
+          {comments.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No comments yet.</p>
+          ) : (
+            comments.map(({ question, entries }) => (
+              <div key={question.key} className="space-y-3">
+                {texts.length > 1 ? (
+                  <p className="text-sm text-muted-foreground">{question.label}</p>
+                ) : null}
+                <ul className="space-y-3">
+                  {entries.map((entry, i) => (
+                    <li key={i}>
+                      <Card className="p-5">
+                        <p className="text-sm whitespace-pre-line text-foreground/90">
+                          {entry}
+                        </p>
+                      </Card>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))
+          )}
+        </section>
+      ) : null}
 
       {waiting.length > 0 ? (
         <section className="space-y-2">

@@ -194,17 +194,6 @@ export function summarize(
   });
 }
 
-/** "Outstanding" for a stored 5, or the value itself if the scale changed. */
-export function optionLabel(q: RatingQuestion, value: number | string | undefined) {
-  if (value == null) return null;
-  return q.options.find((o) => o.value === value)?.label ?? String(value);
-}
-
-/** The option a choice answer picked, if it is still one of them. */
-export function choiceOption(q: ChoiceQuestion, value: number | string | undefined) {
-  return q.options.find((o) => o.value === value) ?? null;
-}
-
 /** How many answers picked each of a choice's options, in its order. */
 export function tallyChoice(q: ChoiceQuestion, answers: QuestionnaireAnswers[]) {
   const options = q.options.map((option) => ({
