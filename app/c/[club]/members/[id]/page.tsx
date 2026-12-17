@@ -15,7 +15,7 @@ import { appearanceItems, guestAppearances } from "@/lib/guest-history";
 import { MemberEditForm } from "./member-edit-form";
 import { SignInLink } from "./sign-in-link";
 
-export const metadata: Metadata = { title: "Edit member" };
+export const metadata: Metadata = { title: "Member" };
 
 export default async function MemberDetailPage({
   params,
@@ -86,7 +86,10 @@ export default async function MemberDetailPage({
   const isSelf = member.id === ctx.membership.id;
   // The same members who can ask for a sign-in code themselves.
   const canGetSignInLink =
-    !isSelf && !!member.user_id && (member.status === "active" || member.status === "invited");
+    ctx.isAdmin &&
+    !isSelf &&
+    !!member.user_id &&
+    (member.status === "active" || member.status === "invited");
 
   return (
     <div className="space-y-8">
@@ -110,11 +113,22 @@ export default async function MemberDetailPage({
             <Badge variant="secondary" className="capitalize">
               {member.role}
             </Badge>
+            {member.is_admin ? <Badge variant="secondary">Admin</Badge> : null}
           </div>
         </div>
       </div>
 
-      <MemberEditForm slug={slug} member={member} isSelf={isSelf} />
+      {ctx.isAdmin ? (
+        <MemberEditForm slug={slug} member={member} isSelf={isSelf} />
+      ) : (
+        <div className="max-w-2xl space-y-1 text-sm text-muted-foreground">
+          <p>{member.email}</p>
+          {member.phone ? <p>{member.phone}</p> : null}
+          {member.comments ? (
+            <p className="whitespace-pre-line text-foreground/90">{member.comments}</p>
+          ) : null}
+        </div>
+      )}
 
       {canGetSignInLink ? (
         <SignInLink

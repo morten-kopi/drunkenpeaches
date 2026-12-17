@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { requireCommittee, errorMessage, ilikeExact } from "@/lib/action-helpers";
+import { requireAdmin, errorMessage, ilikeExact } from "@/lib/action-helpers";
 import { inviteToClub } from "@/lib/invite";
 import type { Guest } from "@/lib/types";
 import type { FormState } from "./auth";
@@ -22,7 +22,7 @@ export async function updateGuestAction(
   formData: FormData
 ): Promise<FormState> {
   try {
-    const { club, supabase } = await requireCommittee(slug);
+    const { club, supabase } = await requireAdmin(slug);
     const parsed = guestSchema.safeParse({
       firstName: formData.get("firstName"),
       lastName: formData.get("lastName"),
@@ -71,7 +71,7 @@ export async function upgradeGuestAction(slug: string, guestId: string) {
   let err: string | null = null;
   let membershipId: string | null = null;
   try {
-    const { club, supabase } = await requireCommittee(slug);
+    const { club, supabase } = await requireAdmin(slug);
     const { data } = await supabase
       .from("guests")
       .select("*")

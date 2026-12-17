@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import {
-  requireCommittee,
+  requireAdmin,
   requireMember,
   errorMessage,
 } from "@/lib/action-helpers";
@@ -219,6 +219,7 @@ function remindersToResend(
     }),
     ...(before.lunch_date !== after.lunch_date && {
       questionnaire_email_sent_at: null,
+      questionnaire_reminder_sent_at: null,
     }),
   };
 }
@@ -339,7 +340,7 @@ export async function createLunchAction(
 ): Promise<FormState> {
   let id: string;
   try {
-    const ctx = await requireCommittee(slug);
+    const ctx = await requireAdmin(slug);
     const parsed = parseLunchForm(formData, ctx.club);
     if ("error" in parsed) return parsed;
     const { data, error } = await ctx.supabase
@@ -363,7 +364,7 @@ export async function updateLunchAction(
   formData: FormData
 ): Promise<FormState> {
   try {
-    const ctx = await requireCommittee(slug);
+    const ctx = await requireAdmin(slug);
     const parsed = parseLunchForm(formData, ctx.club);
     if ("error" in parsed) return parsed;
 
@@ -436,7 +437,7 @@ export async function updateLunchAction(
 export async function releaseLunchAction(slug: string, lunchId: string) {
   let err: string | null = null;
   try {
-    const ctx = await requireCommittee(slug);
+    const ctx = await requireAdmin(slug);
     const { data: lunch } = await ctx.supabase
       .from("lunches")
       .select("*")
@@ -472,7 +473,7 @@ export async function releaseLunchAction(slug: string, lunchId: string) {
 export async function completeLunchAction(slug: string, lunchId: string) {
   let err: string | null = null;
   try {
-    const ctx = await requireCommittee(slug);
+    const ctx = await requireAdmin(slug);
     const { error } = await ctx.supabase
       .from("lunches")
       .update({ status: "completed" })
@@ -490,7 +491,7 @@ export async function completeLunchAction(slug: string, lunchId: string) {
 export async function cancelLunchAction(slug: string, lunchId: string) {
   let err: string | null = null;
   try {
-    const ctx = await requireCommittee(slug);
+    const ctx = await requireAdmin(slug);
     const lunch = await getLunchForEmail(ctx, lunchId);
     if (!lunch) throw new Error("Lunch not found");
     // Read before cancelling: afterwards no signup is confirmed.
@@ -527,7 +528,7 @@ export async function cancelLunchAction(slug: string, lunchId: string) {
 export async function deleteDraftLunchAction(slug: string, lunchId: string) {
   let err: string | null = null;
   try {
-    const ctx = await requireCommittee(slug);
+    const ctx = await requireAdmin(slug);
     const { error } = await ctx.supabase
       .from("lunches")
       .delete()
@@ -550,7 +551,7 @@ export async function setCapacityAction(
 ) {
   let err: string | null = null;
   try {
-    const ctx = await requireCommittee(slug);
+    const ctx = await requireAdmin(slug);
     const capacity = Number(formData.get("capacity"));
     if (!Number.isInteger(capacity) || capacity < 0)
       throw new Error("Capacity must be a whole number ≥ 0");
@@ -575,7 +576,7 @@ export async function setCutoffAction(
 ) {
   let err: string | null = null;
   try {
-    const ctx = await requireCommittee(slug);
+    const ctx = await requireAdmin(slug);
     const raw = String(formData.get("cutoffAt") ?? "").trim();
     const cutoff = raw ? fromDatetimeLocalValue(raw, ctx.club.timezone) : null;
     if (raw && !cutoff) throw new Error("Invalid sign-up cutoff");
@@ -728,7 +729,7 @@ export async function committeeAddSignupAction(
   formData: FormData
 ): Promise<FormState> {
   try {
-    const ctx = await requireCommittee(slug);
+    const ctx = await requireAdmin(slug);
     const membershipId = String(formData.get("membershipId") ?? "");
     if (!membershipId) return { error: "Pick a member" };
     const { data: signup, error } = await ctx.supabase.rpc(
@@ -785,7 +786,7 @@ export async function committeeSetGuestsAction(
   formData: FormData
 ): Promise<FormState> {
   try {
-    const ctx = await requireCommittee(slug);
+    const ctx = await requireAdmin(slug);
     const { data: promoted, error } = await ctx.supabase.rpc(
       "committee_set_guests",
       {
@@ -811,7 +812,7 @@ export async function committeeRemoveSignupAction(
 ) {
   let err: string | null = null;
   try {
-    const ctx = await requireCommittee(slug);
+    const ctx = await requireAdmin(slug);
     const { data: promoted, error } = await ctx.supabase.rpc(
       "committee_remove_signup",
       { p_signup: signupId }
@@ -833,7 +834,7 @@ export async function markAttendanceAction(
 ) {
   let err: string | null = null;
   try {
-    const ctx = await requireCommittee(slug);
+    const ctx = await requireAdmin(slug);
     const { error } = await ctx.supabase.rpc("mark_attendance", {
       p_signup: signupId,
       p_attended: attended,

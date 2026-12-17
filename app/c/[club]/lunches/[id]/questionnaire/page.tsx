@@ -4,13 +4,15 @@ import { notFound } from "next/navigation";
 import { ClipboardListIcon, EyeIcon } from "lucide-react";
 import { getClubContext } from "@/lib/club-context";
 import { createClient } from "@/lib/supabase/server";
-import { fmtDate, fmtDateTime } from "@/lib/format";
+import { fmtDate, fmtDateShort, fmtDateTime } from "@/lib/format";
 import {
   hasQuestionnaire,
   mayAnswer,
   questionnaireFor,
+  questionnaireLastDay,
   questionnaireOpensAt,
   questionnairePath,
+  questionnaireState,
 } from "@/lib/questionnaire";
 import type { Lunch, QuestionnaireResponse, Signup } from "@/lib/types";
 import { PageHeader } from "@/components/page-header";
@@ -77,8 +79,12 @@ export default async function QuestionnairePage({
   }
 
   const opensAt = questionnaireOpensAt(lunch, ctx.club.timezone);
-  const now = new Date();
-  if (now < opensAt) {
+  const closeDays = ctx.club.questionnaire_close_days;
+  const state = questionnaireState(lunch, closeDays, ctx.club.timezone);
+  const lastDay = fmtDateShort(
+    questionnaireLastDay(lunch, closeDays, ctx.club.timezone)
+  );
+  if (state === "before") {
     return (
       <div className="space-y-8">
         {header}
@@ -123,6 +129,24 @@ export default async function QuestionnairePage({
 
   const canAnswer = mayAnswer(signup as Pick<Signup, "status" | "attended"> | null);
 
+  if (state === "closed") {
+    return (
+      <div className="space-y-8">
+        {header}
+        <EmptyState
+          icon={ClipboardListIcon}
+          title={`The questionnaire closed at the end of ${lastDay}.`}
+          description={
+            canAnswer && response
+              ? "Thank you for your answers. The results are final."
+              : "The results are final."
+          }
+          action={backToLunch}
+        />
+      </div>
+    );
+  }
+
   if (!canAnswer && !ctx.isCommittee) {
     return (
       <div className="space-y-8">
@@ -139,6 +163,9 @@ export default async function QuestionnairePage({
   return (
     <div className="space-y-8">
       {header}
+      <p className="max-w-2xl text-sm text-muted-foreground">
+        Open until the end of {lastDay}. After that the answers are final.
+      </p>
       {!canAnswer ? (
         <p className="flex max-w-2xl items-start gap-2 rounded-lg border border-border bg-muted/50 px-4 py-3 text-sm text-muted-foreground">
           <EyeIcon className="mt-0.5 size-4 shrink-0" />

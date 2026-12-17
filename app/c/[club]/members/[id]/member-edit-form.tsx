@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { Switch } from "@/components/ui/switch";
 import {
   Select,
   SelectContent,
@@ -40,6 +41,7 @@ export function MemberEditForm({
     {}
   );
   const [role, setRole] = useState<Membership["role"]>(member.role);
+  const [isAdmin, setIsAdmin] = useState(member.is_admin);
   const [status, setStatus] = useState<MembershipStatus>(member.status);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
@@ -165,6 +167,24 @@ export function MemberEditForm({
               </SelectContent>
             </Select>
           </div>
+        </div>
+
+        <div className="space-y-2">
+          <input type="hidden" name="isAdmin" value={isAdmin ? "yes" : "no"} />
+          <div className="flex items-center gap-3">
+            <Switch
+              id="isAdmin"
+              checked={isAdmin}
+              onCheckedChange={(checked) => setIsAdmin(checked)}
+              disabled={isSelf}
+            />
+            <Label htmlFor="isAdmin">Admin</Label>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {isSelf
+              ? "You can't remove your own admin access. Ask another admin."
+              : "Admins create lunches, add and remove attendees, and manage the member list, venues and settings. The rest of the committee can see everything, including the questionnaire answers, but not change it."}
+          </p>
         </div>
 
         <div className="space-y-2">

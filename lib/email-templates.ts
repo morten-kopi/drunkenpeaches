@@ -20,7 +20,8 @@ export type EmailKey =
   | "members_open_now"
   | "guests_open"
   | "lunch_reminder"
-  | "lunch_questionnaire";
+  | "lunch_questionnaire"
+  | "questionnaire_reminder";
 
 export type EmailContent = { subject: string; heading: string; body: string };
 
@@ -61,6 +62,11 @@ const P = {
     key: "guests",
     about: "A sentence about their guests, or nothing when they bring none",
     sample: "You are bringing 1 guest (Jane Doe).",
+  },
+  closes: {
+    key: "closes",
+    about: "The last day to answer the questionnaire",
+    sample: "Wed 2 Dec 2026",
   },
 } satisfies Record<string, Placeholder>;
 
@@ -226,10 +232,21 @@ export const EMAILS: EmailDef[] = [
     when: "The morning after the lunch, if the lunch has the questionnaire turned on",
     to: "Members who had a seat, unless marked as no-show or they have already answered",
     button: "Rate the lunch",
-    placeholders: lunchPlaceholders(P.firstName),
+    placeholders: [...lunchPlaceholders(P.firstName), P.closes],
     subject: "How was lunch at {venue}?",
     heading: "How was the lunch?",
-    body: "Hi {name},\n\nThank you for joining us at {venue} on **{date}**.\n\nPlease take a moment to rate the food, the service and the venue.",
+    body: "Hi {name},\n\nThank you for joining us at {venue} on **{date}**.\n\nPlease take a moment to rate the food, the service and the venue. The questionnaire is open until the end of **{closes}**.",
+  },
+  {
+    key: "questionnaire_reminder",
+    name: "Rate the lunch: reminder",
+    when: "The day before the questionnaire closes, if the members got the questionnaire email",
+    to: "Members who had a seat and have not answered yet, unless marked as no-show",
+    button: "Rate the lunch",
+    placeholders: [...lunchPlaceholders(P.firstName), P.closes],
+    subject: "Reminder: how was lunch at {venue}?",
+    heading: "Please rate the lunch",
+    body: "Hi {name},\n\nThe questionnaire for **{lunch}** on **{date}** closes at the end of **{closes}**. After that the results are final.\n\nIf you have not answered yet, please take a moment to rate the food, the service and the venue.",
   },
 ];
 

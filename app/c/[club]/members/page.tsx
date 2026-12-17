@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { initials } from "@/lib/format";
 import type { Membership } from "@/lib/types";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { PageHeader } from "@/components/page-header";
 import { DataList, type DataListColumn } from "@/components/data-list";
@@ -75,7 +76,12 @@ export default async function MembersPage({
     {
       key: "role",
       header: "Role",
-      cell: (m) => <span className="capitalize">{m.role}</span>,
+      cell: (m) => (
+        <span className="inline-flex items-center gap-1.5">
+          <span className="capitalize">{m.role}</span>
+          {m.is_admin ? <Badge variant="secondary">Admin</Badge> : null}
+        </span>
+      ),
     },
     ...(ctx.isCommittee
       ? [
@@ -97,7 +103,7 @@ export default async function MembersPage({
                   size="sm"
                   render={<Link href={`/c/${slug}/members/${m.id}`} />}
                 >
-                  Edit
+                  {ctx.isAdmin ? "Edit" : "View"}
                 </Button>
               </div>
             ),
@@ -116,7 +122,7 @@ export default async function MembersPage({
 
       {ctx.isCommittee ? <MembersTabs slug={slug} active="members" /> : null}
 
-      {ctx.isCommittee ? <InviteForm slug={slug} /> : null}
+      {ctx.isAdmin ? <InviteForm slug={slug} /> : null}
 
       <DataList columns={columns} rows={visible} rowKey={(m) => m.id} />
 

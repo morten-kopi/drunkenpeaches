@@ -4,6 +4,7 @@ import { useActionState } from "react";
 import { updateClubSettingsAction } from "@/app/actions/settings";
 import type { FormState } from "@/app/actions/auth";
 import type { Club } from "@/lib/types";
+import { QUESTIONNAIRE_CLOSE_DAYS } from "@/lib/questionnaire";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -130,6 +131,32 @@ export function SettingsForm({ slug, club }: { slug: string; club: Club }) {
               cutoff {club.signup_cutoff_days}d before the lunch.
             </p>
           </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Questionnaire</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-2">
+          <Label htmlFor="questionnaireCloseDays">
+            Closes (days after the lunch)
+          </Label>
+          <Input
+            id="questionnaireCloseDays"
+            name="questionnaireCloseDays"
+            type="number"
+            min={QUESTIONNAIRE_CLOSE_DAYS.min}
+            max={QUESTIONNAIRE_CLOSE_DAYS.max}
+            defaultValue={club.questionnaire_close_days ?? QUESTIONNAIRE_CLOSE_DAYS.default}
+            className="w-24"
+          />
+          <p className="text-xs text-muted-foreground">
+            Members can answer until the end of this day, counted from the
+            lunch date. After that the answers are final. The day before it
+            closes, members who have not answered get a reminder email.
+            Changing it moves the deadline of every lunch.
+          </p>
         </CardContent>
       </Card>
 

@@ -23,7 +23,8 @@ Tenant = **club/chapter**. Isolation is enforced at the **database** via Postgre
 **Row-Level Security (RLS)**, not in application code.
 
 - Every tenant-scoped table carries a **`club_id`**.
-- A **`memberships`** table maps `user ↔ club ↔ role` (`member` | `committee`).
+- A **`memberships`** table maps `user ↔ club ↔ role` (`member` | `committee`),
+  plus an `is_admin` flag (see [Admins](#admins-00015)).
 - RLS policies ensure a signed-in user can only read/write rows for clubs they belong to.
 - **Club signup is switched off.** The self-serve flow (the person who signs up creates
   the club row and gets a `committee` membership) is parked, unrouted, in
@@ -66,13 +67,13 @@ Tenant = **club/chapter**. Isolation is enforced at the **database** via Postgre
 - **Sign-in link from the committee.** Some company mail filters hold back
   the sign-in email without telling the member. For them, a committee member
   opens the member's page and creates a sign-in link to send another way,
-  such as WhatsApp (`createSignInLinkAction`). It is the same one-time link
+  such as WhatsApp (`createSignInLinkAction`); only admins can. It is the same one-time link
   as in the sign-in email, made for the account linked to the membership:
   it works once and replaces any code sent before. Offered for active and
   invited members with an account, not on your own page. Each one is logged
   as `[auth] committee membership … created a sign-in link`. It lasts 24
   hours (see "How long codes and links last").
-- **Changing a member's email.** The committee edits it on the member's page
+- **Changing a member's email.** An admin edits it on the member's page
   (`changeMemberEmail` in `lib/member-email.ts`). The address is kept twice:
   on the account, which sign-in checks, and on the roster
   (`memberships.email`), which club emails go to. Sign-in sends no code when
@@ -113,11 +114,13 @@ Tenant = **club/chapter**. Isolation is enforced at the **database** via Postgre
 - **clubs** — the tenant. Club-level settings: `signup_cutoff_days` (default
   cutoff), `committee_priority_days` / `members_only_days` /
   `guests_phase_days` (default 2 / 14 / 14) for the three-phase sign-up
-  windows (`supabase/migrations/00002_signup_phases.sql`), and `timezone`.
+  windows (`supabase/migrations/00002_signup_phases.sql`), `timezone`, and
+  `questionnaire_close_days` (00015, default 5): how long the questionnaire
+  stays open after the lunch.
 - **memberships** — `user ↔ club ↔ role` plus the member's club-scoped profile
   (name, phone, `function` for a club office). `role`
-  (member/committee), `status` (invited/active/resigned/lapsed/removed —
-  never hard-deleted).
+  (member/committee), `is_admin` (00015, see [Admins](#admins-00015)),
+  `status` (invited/active/resigned/lapsed/removed — never hard-deleted).
 - **venues** — the restaurants the club books: name, address, contact, room
   capacity, notes. `status` is `approved` (in use) or `archived` (a venue
   with lunch history is archived instead of deleted). Created from the
@@ -173,10 +176,15 @@ Tenant = **club/chapter**. Isolation is enforced at the **database** via Postgre
   a comment's text). Written
   only by `submit_questionnaire`: the lunch has the questionnaire on
   (`lunches.questionnaire_enabled`, the lunch form's toggle, on by default),
-  is released or completed and has started; the member had a confirmed seat
+  is released or completed, has started and hasn't closed; the member had a confirmed seat
   and wasn't marked as no-show; required questions are answered and ratings
   are on the scale. Answering again replaces the answers. The committee reads
-  all of them, a member their own. The members' page is
+  all of them, a member their own. It closes at the end of the lunch
+  date plus the club's `questionnaire_close_days` (00015), on the club's
+  clock: `questionnaire_closes_at` in SQL, `questionnaireClosesAt` in
+  `lib/questionnaire.ts`. After that the answers are final; the pages say
+  so. The deadline is computed, not stored, so changing the setting moves it
+  for every lunch, past ones included. The members' page is
   `/c/<club>/lunches/<id>/questionnaire` (the link the secretary shares in
   WhatsApp), the committee's results are at `…/questionnaire/results`: the
   totals and the comments, without names, times or anyone's own ratings. The
@@ -211,13 +219,38 @@ and cannot be bypassed from any client. `signups` has no direct write
 policies at all. Promotion functions return who was promoted so the app
 layer sends the notification emails.
 
+### Admins (00015)
+
+Admins run the club in the app; the rest of the committee only reads.
+`memberships.is_admin` is separate from `role`: an admin need not be on the
+committee, and the committee-only sign-up window follows the role, not the
+flag (`ClubContext.committeeSignup`).
+
+- **Admins** create, edit, release, complete and cancel lunches; set capacity
+  and cutoff; add and remove attendees and their guests; mark attendance;
+  manage members (including the admin flag), guests and venues; and change
+  settings, emails and exports. Server actions check `requireAdmin`; the
+  database checks `is_admin_of(club)` in every write policy and committee
+  function.
+- **The committee** sees everything it saw before: drafts, the full roster
+  and member pages, guests, venues and rankings, the restaurant list and the
+  questionnaire answers. `is_committee_of(club)` counts admins too, so an
+  admin who isn't on the committee sees the same. In the app,
+  `ClubContext.isCommittee` gates the committee's pages and `isAdmin` every
+  control that changes something. Settings is admins only.
+- 00015 made the President, Vice president, Secretary and Food Master admins
+  (by `function`), and any club left without an active admin makes its
+  active committee admins. An admin can't remove their own admin flag.
+- The tables of removed features (`tastings`, `wines`, `lunch_wines`,
+  `lunch_roles`) still use `is_committee_of`.
+
 ### RLS summary
 
-- Helpers: `is_member_of(club)`, `is_committee_of(club)` (security definer to
-  avoid policy recursion).
+- Helpers: `is_member_of(club)`, `is_committee_of(club)` (committee or
+  admin), `is_admin_of(club)` (security definer to avoid policy recursion).
 - Members read their club, roster, venues, non-draft lunches and signups;
-  committee additionally reads drafts and writes everything (sign-up writes
-  only via RPCs).
+  the committee additionally reads drafts; admins write everything (sign-up
+  writes only via RPCs).
 - Guests are committee-only tables. Members get guest names on a lunch
   through `lunch_guests()` (email and dietary notes stay null for them) and
   their own past guests through `previous_guests()` for the guest picker.
@@ -231,8 +264,8 @@ confirmed (to the guest, once per lunch, marked by
 questionnaire the morning after, sign-in code, password reset.
 
 The wording of every club email (all but the sign-in code and password
-reset, which are account emails) is editable by the
-committee in Settings → Emails. Defaults, placeholders, the "when / to whom"
+reset, which are account emails) is editable by
+admins in Settings → Emails. Defaults, placeholders, the "when / to whom"
 copy and the renderer live in `lib/email-templates.ts`; a club's edits are
 rows in `email_templates` (00009), one per edited email, and an email without
 a row follows the defaults. The default wording uses no contractions
@@ -276,12 +309,17 @@ nothing. A second job deletes pg_cron run history older than a week. Moving
 member sign-ups into the future clears the mark, so the email goes at the new
 time.
 
-**Questionnaire (00013).** The same daily cron sends the questionnaire the
-morning after a lunch with it turned on, to every active member who had a
-confirmed seat, wasn't marked as no-show and hasn't answered yet, marked by
-`questionnaire_email_sent_at`. A refused send is retried on the next run for
-up to a week after the lunch, then it stops. Lunches already past when 00013
-ran have the questionnaire off. Changing a lunch's date clears the mark.
+**Questionnaire (00013, 00015).** The same daily cron sends the
+questionnaire the morning after a lunch with it turned on, to every active
+member who had a confirmed seat, wasn't marked as no-show and hasn't
+answered yet, marked by `questionnaire_email_sent_at`. The day before the
+questionnaire closes it sends those still without an answer a reminder
+("Rate the lunch: reminder"), marked by `questionnaire_reminder_sent_at`.
+The reminder only follows an email sent on an earlier day, so with a short
+deadline it is skipped rather than sent the same morning. Both emails carry
+the last day to answer (`{closes}`). A refused send is retried on the next
+run until the questionnaire closes. Lunches already past when 00013 ran have
+the questionnaire off. Changing a lunch's date clears both marks.
 
 ## Design system (UI, 2026 redesign)
 

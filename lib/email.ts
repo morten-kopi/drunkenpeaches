@@ -414,23 +414,29 @@ export async function sendGuestsOpenReminder(opts: {
 }
 
 /**
- * The morning after the lunch: the questionnaire. Members who had a seat and
- * haven't answered yet.
+ * The questionnaire: the morning after the lunch ("lunch_questionnaire"), and
+ * the reminder the day before it closes ("questionnaire_reminder"). Members
+ * who had a seat and haven't answered yet. lastDay is the last day to answer.
  */
 export async function sendQuestionnaireRequest(opts: {
+  key: "lunch_questionnaire" | "questionnaire_reminder";
   recipients: Recipient[];
   club: EmailClub;
   lunch: EmailLunch;
+  lastDay: string;
 }) {
-  const content = await wording(opts.club.id, "lunch_questionnaire");
+  const content = await wording(opts.club.id, opts.key);
   const button = {
-    label: emailDef("lunch_questionnaire")!.button!,
+    label: emailDef(opts.key)!.button!,
     url: questionnaireUrl(opts.lunch.clubSlug, opts.lunch.id),
   };
   return sendEach(opts.recipients, (r) =>
     compose(
       content,
-      lunchValues(opts.club, opts.lunch, r.name),
+      {
+        ...lunchValues(opts.club, opts.lunch, r.name),
+        closes: fmtDateShort(opts.lastDay),
+      },
       opts.club.name,
       button
     )

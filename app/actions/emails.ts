@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { requireCommittee, errorMessage } from "@/lib/action-helpers";
+import { requireAdmin, errorMessage } from "@/lib/action-helpers";
 import { emailDef, unknownPlaceholders } from "@/lib/email-templates";
 import type { FormState } from "./auth";
 
@@ -19,7 +19,7 @@ export async function saveEmailTemplateAction(
   formData: FormData
 ): Promise<FormState> {
   try {
-    const ctx = await requireCommittee(slug);
+    const ctx = await requireAdmin(slug);
     const def = emailDef(key);
     if (!def) return { error: "Unknown email" };
 
@@ -70,7 +70,7 @@ export async function saveEmailTemplateAction(
 export async function resetEmailTemplateAction(slug: string, key: string) {
   let err: string | null = null;
   try {
-    const ctx = await requireCommittee(slug);
+    const ctx = await requireAdmin(slug);
     const { error } = await ctx.supabase
       .from("email_templates")
       .delete()

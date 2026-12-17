@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { requireCommittee, requireMember, errorMessage } from "@/lib/action-helpers";
+import { requireAdmin, requireMember, errorMessage } from "@/lib/action-helpers";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { signInLinkUrl } from "@/lib/auth";
 import { inviteToClub } from "@/lib/invite";
@@ -19,14 +19,14 @@ const inviteSchema = z.object({
   role: z.enum(["member", "committee"]),
 });
 
-/** Committee adds a person by email. No email goes out; they sign in with an emailed code. */
+/** An admin adds a person by email. No email goes out; they sign in with an emailed code. */
 export async function inviteMemberAction(
   slug: string,
   _prev: FormState,
   formData: FormData
 ): Promise<FormState> {
   try {
-    const { club } = await requireCommittee(slug);
+    const { club } = await requireAdmin(slug);
     const parsed = inviteSchema.safeParse({
       email: String(formData.get("email") ?? "").trim().toLowerCase(),
       firstName: formData.get("firstName"),
@@ -50,11 +50,12 @@ const editSchema = z.object({
   function: z.string().trim().max(80).optional(),
   comments: z.string().trim().max(2000).optional(),
   role: z.enum(["member", "committee"]),
+  isAdmin: z.enum(["yes", "no"]),
   status: z.enum(["invited", "active", "resigned", "lapsed", "removed"]),
   joinedOn: z.string().optional(),
 });
 
-/** Committee edits a member's details, email, role, hats and status. */
+/** An admin edits a member's details, email, role, admin access, hats and status. */
 export async function updateMemberAction(
   slug: string,
   membershipId: string,
@@ -62,7 +63,7 @@ export async function updateMemberAction(
   formData: FormData
 ): Promise<FormState> {
   try {
-    const { club, supabase, membership: me } = await requireCommittee(slug);
+    const { club, supabase, membership: me } = await requireAdmin(slug);
     const parsed = editSchema.safeParse({
       email: String(formData.get("email") ?? "").trim().toLowerCase(),
       firstName: formData.get("firstName"),
@@ -71,14 +72,17 @@ export async function updateMemberAction(
       function: String(formData.get("function") ?? ""),
       comments: String(formData.get("comments") ?? ""),
       role: formData.get("role"),
+      isAdmin: formData.get("isAdmin") ?? "no",
       status: formData.get("status"),
       joinedOn: String(formData.get("joinedOn") ?? ""),
     });
     if (!parsed.success) return { error: parsed.error.issues[0].message };
     const d = parsed.data;
 
-    if (me.id === membershipId && d.role !== "committee")
-      return { error: "You can't demote yourself. Ask another committee member." };
+    if (me.id === membershipId && d.role !== me.role)
+      return { error: "You can't change your own role. Ask another admin." };
+    if (me.id === membershipId && (d.isAdmin !== "yes" || d.status !== "active"))
+      return { error: "You can't remove your own access. Ask another admin." };
 
     const { data: current, error: currentErr } = await supabase
       .from("memberships")
@@ -111,6 +115,7 @@ export async function updateMemberAction(
         function: d.function || null,
         comments: d.comments || null,
         role: d.role,
+        is_admin: d.isAdmin === "yes",
         status: d.status,
         ...(d.joinedOn ? { joined_on: d.joinedOn } : {}),
       })
@@ -136,7 +141,7 @@ export async function createSignInLinkAction(
   _formData: FormData
 ): Promise<SignInLinkState> {
   try {
-    const { club, supabase, membership: me } = await requireCommittee(slug);
+    const { club, supabase, membership: me } = await requireAdmin(slug);
     const { data: member, error } = await supabase
       .from("memberships")
       .select("user_id, status")

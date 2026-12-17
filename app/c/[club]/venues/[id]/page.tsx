@@ -112,23 +112,25 @@ export default async function VenueDetailPage({
             ) : null}
           </div>
         </div>
-        <div className="flex flex-wrap gap-2">
-          {archived ? (
-            <form action={restoreVenueAction.bind(null, slug, venue.id)}>
-              <Button type="submit" variant="outline">
-                Restore venue
+        {ctx.isAdmin ? (
+          <div className="flex flex-wrap gap-2">
+            {archived ? (
+              <form action={restoreVenueAction.bind(null, slug, venue.id)}>
+                <Button type="submit" variant="outline">
+                  Restore venue
+                </Button>
+              </form>
+            ) : (
+              <Button
+                render={
+                  <Link href={`/c/${slug}/lunches/new?venue=${venue.id}`} />
+                }
+              >
+                Book a lunch here
               </Button>
-            </form>
-          ) : (
-            <Button
-              render={
-                <Link href={`/c/${slug}/lunches/new?venue=${venue.id}`} />
-              }
-            >
-              Book a lunch here
-            </Button>
-          )}
-        </div>
+            )}
+          </div>
+        ) : null}
       </div>
 
       {/* Questionnaire scores */}
@@ -187,10 +189,27 @@ export default async function VenueDetailPage({
       ) : null}
 
       {/* Details */}
-      <section className="space-y-3">
-        <h2 className="text-h2 text-foreground">Details</h2>
-        <VenueForm slug={slug} venue={venue} />
-      </section>
+      {ctx.isAdmin ? (
+        <section className="space-y-3">
+          <h2 className="text-h2 text-foreground">Details</h2>
+          <VenueForm slug={slug} venue={venue} />
+        </section>
+      ) : venue.default_capacity != null || venue.notes ? (
+        <section className="space-y-3">
+          <h2 className="text-h2 text-foreground">Details</h2>
+          <div className="max-w-2xl space-y-2 text-sm">
+            {venue.default_capacity != null ? (
+              <p>
+                <span className="text-muted-foreground">Room capacity: </span>
+                {venue.default_capacity}
+              </p>
+            ) : null}
+            {venue.notes ? (
+              <p className="whitespace-pre-line text-foreground/90">{venue.notes}</p>
+            ) : null}
+          </div>
+        </section>
+      ) : null}
 
       {/* Lunches at this venue */}
       {lunches.length > 0 ? (
@@ -230,7 +249,7 @@ export default async function VenueDetailPage({
       ) : null}
 
       {/* An archived venue with lunches is already as retired as it gets. */}
-      {archived && lunches.length > 0 ? null : (
+      {!ctx.isAdmin || (archived && lunches.length > 0) ? null : (
         <>
           <Separator />
           <form action={deleteVenueAction.bind(null, slug, venue.id)}>

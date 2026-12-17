@@ -72,6 +72,7 @@ export default async function ProfilePage({
             {ctx.membership.role === "committee" ? (
               <Badge variant="secondary">Committee</Badge>
             ) : null}
+            {ctx.isAdmin ? <Badge variant="secondary">Admin</Badge> : null}
           </div>
         </div>
       </div>

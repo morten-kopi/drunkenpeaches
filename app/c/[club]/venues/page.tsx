@@ -64,7 +64,7 @@ export default async function VenuesPage({
         title="Venues"
         description="Restaurants the club books for lunches."
       >
-        <AddVenueDialog slug={slug} />
+        {ctx.isAdmin ? <AddVenueDialog slug={slug} /> : null}
       </PageHeader>
 
       <VenuesTabs slug={slug} active="venues" />

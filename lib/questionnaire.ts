@@ -45,29 +45,89 @@ export function questionnaireOpensAt(
   return lunchStartAt(lunch.lunch_date, lunch.start_time, timeZone);
 }
 
-/** The email can go from the day after the lunch until this many days after. */
-export const QUESTIONNAIRE_EMAIL_DAYS = 7;
+/** The club setting's range, as in the clubs table's check. */
+export const QUESTIONNAIRE_CLOSE_DAYS = { min: 1, max: 60, default: 5 };
+
+/** The lunch date plus some days, as a date on the club's clock. */
+function lunchDatePlus(lunchDate: string, days: number, timeZone: string) {
+  // Noon, so no clock change can push the result onto another day.
+  return dateInZone(
+    addClubDays(lunchStartAt(lunchDate, "12:00", timeZone), days, timeZone),
+    timeZone
+  );
+}
+
+/**
+ * The last day members can answer (YYYY-MM-DD): the lunch date plus the
+ * club's questionnaire_close_days. Answers are final after it.
+ */
+export function questionnaireLastDay(
+  lunch: Pick<Lunch, "lunch_date">,
+  closeDays: number,
+  timeZone: string
+) {
+  return lunchDatePlus(lunch.lunch_date, closeDays, timeZone);
+}
+
+/**
+ * The moment answers stop: midnight after the last day, on the club's clock.
+ * The same rule as questionnaire_closes_at in the database.
+ */
+export function questionnaireClosesAt(
+  lunch: Pick<Lunch, "lunch_date">,
+  closeDays: number,
+  timeZone: string
+) {
+  return lunchStartAt(
+    lunchDatePlus(lunch.lunch_date, closeDays + 1, timeZone),
+    "00:00",
+    timeZone
+  );
+}
+
+/** "before" the lunch starts, "open" until the end of the last day, "closed" after. */
+export function questionnaireState(
+  lunch: Pick<Lunch, "lunch_date" | "start_time">,
+  closeDays: number,
+  timeZone: string,
+  now: Date = new Date()
+): "before" | "open" | "closed" {
+  if (now < questionnaireOpensAt(lunch, timeZone)) return "before";
+  return now < questionnaireClosesAt(lunch, closeDays, timeZone) ? "open" : "closed";
+}
 
 /**
  * Where the lunch stands for the questionnaire email, on the club's clock:
- * "before" the day after the lunch, "due" from then for a week, "past" after.
+ * "before" the day after the lunch, "due" from then until the last day to
+ * answer, "past" after.
  */
 export function questionnaireEmailWindow(
-  lunch: Pick<Lunch, "lunch_date" | "start_time">,
+  lunch: Pick<Lunch, "lunch_date">,
+  closeDays: number,
   timeZone: string,
   now: Date = new Date()
 ): "before" | "due" | "past" {
   const today = todayInZone(timeZone, now);
   if (today <= lunch.lunch_date) return "before";
-  const last = dateInZone(
-    addClubDays(
-      questionnaireOpensAt(lunch, timeZone),
-      QUESTIONNAIRE_EMAIL_DAYS,
-      timeZone
-    ),
-    timeZone
-  );
-  return today <= last ? "due" : "past";
+  return today <= questionnaireLastDay(lunch, closeDays, timeZone) ? "due" : "past";
+}
+
+/**
+ * The same for the reminder: "due" from the day before the last day to
+ * answer until the last day itself, so a missed run still sends.
+ */
+export function questionnaireReminderWindow(
+  lunch: Pick<Lunch, "lunch_date">,
+  closeDays: number,
+  timeZone: string,
+  now: Date = new Date()
+): "before" | "due" | "past" {
+  const today = todayInZone(timeZone, now);
+  const last = questionnaireLastDay(lunch, closeDays, timeZone);
+  if (today > last) return "past";
+  return today >= lunchDatePlus(lunch.lunch_date, closeDays - 1, timeZone)
+    ? "due"
+    : "before";
 }
 
 /** Members with a confirmed seat who weren't marked as no-show. */

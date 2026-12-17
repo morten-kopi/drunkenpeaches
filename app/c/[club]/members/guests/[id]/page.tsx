@@ -63,29 +63,33 @@ export default async function GuestDetailPage({
         </div>
       </div>
 
-      <GuestEditForm slug={slug} guest={guest} />
+      {ctx.isAdmin ? (
+        <>
+          <GuestEditForm slug={slug} guest={guest} />
 
-      <Card className="max-w-2xl">
-        <CardHeader>
-          <CardTitle>Make {guest.first_name} a member</CardTitle>
-          <p className="text-sm font-normal text-muted-foreground">
-            Adds {guest.first_name} to the member list with today as the joining
-            date. The app sends no email: in your welcome email, ask them to
-            sign in with {guest.email}. The lunches below stay in their history.
-          </p>
-        </CardHeader>
-        <CardContent>
-          <form action={upgradeGuestAction.bind(null, slug, guest.id)}>
-            <ConfirmSubmit
-              confirmTitle={`Make ${guest.full_name} a member?`}
-              confirmMessage={`${guest.full_name} joins the member list today. No email goes out.`}
-              confirmLabel="Make member"
-            >
-              Make member
-            </ConfirmSubmit>
-          </form>
-        </CardContent>
-      </Card>
+          <Card className="max-w-2xl">
+            <CardHeader>
+              <CardTitle>Make {guest.first_name} a member</CardTitle>
+              <p className="text-sm font-normal text-muted-foreground">
+                Adds {guest.first_name} to the member list with today as the joining
+                date. The app sends no email: in your welcome email, ask them to
+                sign in with {guest.email}. The lunches below stay in their history.
+              </p>
+            </CardHeader>
+            <CardContent>
+              <form action={upgradeGuestAction.bind(null, slug, guest.id)}>
+                <ConfirmSubmit
+                  confirmTitle={`Make ${guest.full_name} a member?`}
+                  confirmMessage={`${guest.full_name} joins the member list today. No email goes out.`}
+                  confirmLabel="Make member"
+                >
+                  Make member
+                </ConfirmSubmit>
+              </form>
+            </CardContent>
+          </Card>
+        </>
+      ) : null}
 
       <AttendanceHistory title="Lunches as a guest" items={lunches} />
     </div>

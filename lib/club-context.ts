@@ -7,7 +7,12 @@ export interface ClubContext {
   user: { id: string; email: string | null };
   club: Club;
   membership: Membership;
+  /** Sees the committee's pages: the committee, and admins. */
   isCommittee: boolean;
+  /** Changes things: lunches, attendees, members, venues, settings. */
+  isAdmin: boolean;
+  /** Signs up in the committee-only window. Follows the role, not the admin flag. */
+  committeeSignup: boolean;
 }
 
 /**
@@ -44,7 +49,9 @@ export const getClubContext = cache(
       user: { id: user.id, email: user.email ?? null },
       club: club as Club,
       membership: membership as Membership,
-      isCommittee: membership.role === "committee",
+      isCommittee: membership.role === "committee" || membership.is_admin === true,
+      isAdmin: membership.is_admin === true,
+      committeeSignup: membership.role === "committee",
     };
   }
 );

@@ -16,7 +16,7 @@ export default async function SettingsPage({
 }) {
   const { club: slug } = await params;
   const ctx = await getClubContext(slug);
-  if (!ctx.isCommittee) notFound();
+  if (!ctx.isAdmin) notFound();
   const supabase = await createClient();
   const { data: edited } = await supabase
     .from("email_templates")
@@ -26,9 +26,9 @@ export default async function SettingsPage({
   return (
     <div className="space-y-8">
       <PageHeader
-        kicker="Committee"
+        kicker="Admin"
         title="Club settings"
-        description="Club name, sign-up windows, emails and exports."
+        description="Club name, sign-up windows, the questionnaire, emails and exports."
       />
       <SettingsForm slug={slug} club={ctx.club} />
       <EmailsCard slug={slug} edited={new Set((edited ?? []).map((e) => e.key as string))} />
