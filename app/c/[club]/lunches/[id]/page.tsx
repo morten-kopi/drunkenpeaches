@@ -15,6 +15,7 @@ import {
   fmtDate,
   fmtTime,
   fmtDateTime,
+  fmtDateShort,
   initials,
 } from "@/lib/format";
 import {
@@ -53,10 +54,10 @@ import {
   fmtScore,
   hasQuestionnaire,
   mayAnswer,
-  questionnaireEmailWindow,
   questionnaireFor,
-  questionnaireOpensAt,
+  questionnaireLastDay,
   questionnairePath,
+  questionnaireState,
   questionnaireUrl,
   scaleMax,
   weightedScore,
@@ -139,9 +140,9 @@ export default async function LunchDetailPage({
       (s) => s.membership_id === ctx.membership.id && s.status !== "cancelled"
     ) ?? null;
 
-  // Committee extras
+  // Admin extras: who can be added, and each member's past guests.
   let roster: Pick<Membership, "id" | "full_name" | "email">[] = [];
-  if (ctx.isCommittee) {
+  if (ctx.isAdmin) {
     const { data: r } = await supabase
       .from("memberships")
       .select("id, full_name, email")
@@ -155,9 +156,9 @@ export default async function LunchDetailPage({
   );
   const addable = roster.filter((m) => !signedUpIds.has(m.id));
 
-  // Guests each member has brought before, for the committee's guest picker.
+  // Guests each member has brought before, for the admins' guest picker.
   const previousByMember: Record<string, GuestOption[]> = {};
-  if (ctx.isCommittee) {
+  if (ctx.isAdmin) {
     type Link = {
       guests: { id: string; full_name: string; membership_id: string | null } | null;
       signups: { membership_id: string } | null;
@@ -186,12 +187,16 @@ export default async function LunchDetailPage({
     full_name: g.full_name,
   }));
 
-  // The questionnaire: a prompt for members who had a seat, and the link and
-  // a count of answers for the committee.
+  // The questionnaire: a prompt for members who had a seat while it is open,
+  // and the link and a count of answers for the committee once it started.
   const questionnaireOn = hasQuestionnaire(lunch);
-  const questionnaireOpen =
-    questionnaireOn &&
-    now >= questionnaireOpensAt(lunch, ctx.club.timezone);
+  const closeDays = ctx.club.questionnaire_close_days;
+  const qState = questionnaireState(lunch, closeDays, ctx.club.timezone, now);
+  const questionnaireStarted = questionnaireOn && qState !== "before";
+  const questionnaireOpen = questionnaireOn && qState === "open";
+  const lastDay = fmtDateShort(
+    questionnaireLastDay(lunch, closeDays, ctx.club.timezone)
+  );
   const iMayAnswer = mayAnswer(mySignup);
   let myAnswered = false;
   if (questionnaireOpen && iMayAnswer) {
@@ -209,7 +214,7 @@ export default async function LunchDetailPage({
     score: number | null;
     max: number | null;
   } | null = null;
-  if (ctx.isCommittee && questionnaireOpen) {
+  if (ctx.isCommittee && questionnaireStarted) {
     const [form, { data: responses }] = await Promise.all([
       questionnaireFor(supabase, lunch),
       supabase
@@ -238,7 +243,19 @@ export default async function LunchDetailPage({
   );
 
   const questionnaireLink = questionnairePath(slug, lunch.id);
-  const emailWindow = questionnaireEmailWindow(lunch, ctx.club.timezone, now);
+  const questionnaireNote =
+    qState === "closed"
+      ? `Closed at the end of ${lastDay}. The answers are final.`
+      : [
+          qState === "open"
+            ? `Open until the end of ${lastDay}.`
+            : `Opens when the lunch starts and closes at the end of ${lastDay}.`,
+          lunch.questionnaire_reminder_sent_at
+            ? `Reminder emailed ${fmtDateTime(lunch.questionnaire_reminder_sent_at, ctx.club.timezone)} to the members who had not answered.`
+            : lunch.questionnaire_email_sent_at
+              ? `Emailed ${fmtDateTime(lunch.questionnaire_email_sent_at, ctx.club.timezone)} to the members who had a seat and had not answered yet. A reminder goes the day before it closes.`
+              : "Members who had a seat get it by email the morning after, and a reminder the day before it closes. Share the link in WhatsApp too.",
+        ].join(" ");
   const questionnaireCard =
     lunch.status === "released" || lunch.status === "completed" ? (
       <Card>
@@ -248,27 +265,25 @@ export default async function LunchDetailPage({
         <CardContent className="space-y-4">
           {!lunch.questionnaire_enabled ? (
             <p className="text-sm text-muted-foreground">
-              Off for this lunch. Turn it on in Edit details to ask the members
-              who had a seat to rate it.
+              Off for this lunch.
+              {ctx.isAdmin
+                ? " Turn it on in Edit details to ask the members who had a seat to rate it."
+                : ""}
             </p>
           ) : (
             <>
-              <p className="text-sm text-muted-foreground">
-                {lunch.questionnaire_email_sent_at
-                  ? `Emailed ${fmtDateTime(lunch.questionnaire_email_sent_at, ctx.club.timezone)} to the members who had a seat and had not answered yet.`
-                  : emailWindow === "past"
-                    ? "No email went out for this lunch. Share the link to ask members to answer."
-                    : `${questionnaireOpen ? "Open now." : "Opens when the lunch starts."} Members who had a seat get it by email the morning after. Share the link in WhatsApp too.`}
-              </p>
-              <div className="flex flex-wrap items-center gap-2">
-                <code className="min-w-0 flex-1 truncate rounded-lg border border-border bg-muted px-3 py-2 font-mono text-xs text-foreground/90">
-                  {questionnaireUrl(slug, lunch.id)}
-                </code>
-                <CopyButton
-                  text={questionnaireUrl(slug, lunch.id)}
-                  label="Copy link"
-                />
-              </div>
+              <p className="text-sm text-muted-foreground">{questionnaireNote}</p>
+              {qState !== "closed" ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <code className="min-w-0 flex-1 truncate rounded-lg border border-border bg-muted px-3 py-2 font-mono text-xs text-foreground/90">
+                    {questionnaireUrl(slug, lunch.id)}
+                  </code>
+                  <CopyButton
+                    text={questionnaireUrl(slug, lunch.id)}
+                    label="Copy link"
+                  />
+                </div>
+              ) : null}
               {questionnaireStats ? (
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <p className="text-sm text-foreground">
@@ -400,8 +415,8 @@ export default async function LunchDetailPage({
                 </p>
                 <p className="text-sm text-muted-foreground">
                   {myAnswered
-                    ? "You can change your answers at any time."
-                    : "Rate the food, the service and the venue."}
+                    ? `You can change your answers until the end of ${lastDay}.`
+                    : `Rate the food, the service and the venue, by the end of ${lastDay}.`}
                 </p>
               </div>
             </div>
@@ -433,7 +448,7 @@ export default async function LunchDetailPage({
           phase={phase}
           phaseTitle={windowCopy?.title ?? null}
           phaseDetail={windowCopy?.detail ?? null}
-          isCommittee={ctx.isCommittee}
+          committeeSignup={ctx.committeeSignup}
           mySignup={
             mySignup
               ? {
@@ -500,7 +515,7 @@ export default async function LunchDetailPage({
                           ) : null}
                         </div>
                       </div>
-                      {ctx.isCommittee && lunch.status === "released" ? (
+                      {ctx.isAdmin && lunch.status === "released" ? (
                         <div className="flex shrink-0 gap-1">
                           <EditGuestsDialog
                             slug={slug}
@@ -531,7 +546,7 @@ export default async function LunchDetailPage({
                           </form>
                         </div>
                       ) : null}
-                      {ctx.isCommittee && lunch.status === "completed" ? (
+                      {ctx.isAdmin && lunch.status === "completed" ? (
                         <div className="flex shrink-0 gap-1">
                           <EditGuestsDialog
                             slug={slug}
@@ -620,7 +635,7 @@ export default async function LunchDetailPage({
                           ) : null}
                         </span>
                       </div>
-                      {ctx.isCommittee ? (
+                      {ctx.isAdmin ? (
                         <div className="flex shrink-0 gap-1">
                           {lunch.status === "released" ? (
                             <EditGuestsDialog
@@ -669,138 +684,143 @@ export default async function LunchDetailPage({
           <h2 className="text-h2 text-foreground">Committee</h2>
 
           {/* Action toolbar */}
-          <div className="flex flex-wrap gap-2">
-            {lunch.status === "draft" ? (
-              <form action={releaseLunchAction.bind(null, slug, lunch.id)}>
-                <ConfirmSubmit
-                  confirmTitle="Release to members?"
-                  confirmMessage="Members will see this lunch next time they log in (no email is sent)."
-                  confirmLabel="Release"
-                >
-                  Release to members
-                </ConfirmSubmit>
-              </form>
-            ) : null}
-            <Button
-              variant="outline"
-              render={<Link href={`/c/${slug}/lunches/${lunch.id}/edit`} />}
-            >
-              <PencilIcon />
-              Edit details
-            </Button>
-            {lunch.status === "released" ? (
-              <form action={completeLunchAction.bind(null, slug, lunch.id)}>
-                <ConfirmSubmit
-                  confirmTitle="Mark completed?"
-                  confirmMessage="You can then record attendance for this lunch."
-                  confirmLabel="Mark completed"
-                  variant="outline"
-                >
-                  Mark completed
-                </ConfirmSubmit>
-              </form>
-            ) : null}
-            {lunch.status === "draft" || lunch.status === "released" ? (
-              <form action={cancelLunchAction.bind(null, slug, lunch.id)}>
-                <ConfirmSubmit
-                  confirmTitle="Cancel this lunch?"
-                  confirmMessage="Everyone signed up or waitlisted will be emailed."
-                  confirmLabel="Cancel lunch"
-                  variant="destructive"
-                >
-                  Cancel lunch
-                </ConfirmSubmit>
-              </form>
-            ) : null}
-            {lunch.status === "draft" ? (
-              <form action={deleteDraftLunchAction.bind(null, slug, lunch.id)}>
-                <ConfirmSubmit
-                  confirmTitle="Delete draft?"
-                  confirmMessage="This permanently deletes the draft lunch."
-                  confirmLabel="Delete draft"
-                  variant="destructive"
-                >
-                  Delete draft
-                </ConfirmSubmit>
-              </form>
-            ) : null}
-          </div>
+          {ctx.isAdmin ? (
+            <div className="flex flex-wrap gap-2">
+              {lunch.status === "draft" ? (
+                <form action={releaseLunchAction.bind(null, slug, lunch.id)}>
+                  <ConfirmSubmit
+                    confirmTitle="Release to members?"
+                    confirmMessage="Members will see this lunch next time they log in (no email is sent)."
+                    confirmLabel="Release"
+                  >
+                    Release to members
+                  </ConfirmSubmit>
+                </form>
+              ) : null}
+              <Button
+                variant="outline"
+                render={<Link href={`/c/${slug}/lunches/${lunch.id}/edit`} />}
+              >
+                <PencilIcon />
+                Edit details
+              </Button>
+              {lunch.status === "released" ? (
+                <form action={completeLunchAction.bind(null, slug, lunch.id)}>
+                  <ConfirmSubmit
+                    confirmTitle="Mark completed?"
+                    confirmMessage="You can then record attendance for this lunch."
+                    confirmLabel="Mark completed"
+                    variant="outline"
+                  >
+                    Mark completed
+                  </ConfirmSubmit>
+                </form>
+              ) : null}
+              {lunch.status === "draft" || lunch.status === "released" ? (
+                <form action={cancelLunchAction.bind(null, slug, lunch.id)}>
+                  <ConfirmSubmit
+                    confirmTitle="Cancel this lunch?"
+                    confirmMessage="Everyone signed up or waitlisted will be emailed."
+                    confirmLabel="Cancel lunch"
+                    variant="destructive"
+                  >
+                    Cancel lunch
+                  </ConfirmSubmit>
+                </form>
+              ) : null}
+              {lunch.status === "draft" ? (
+                <form action={deleteDraftLunchAction.bind(null, slug, lunch.id)}>
+                  <ConfirmSubmit
+                    confirmTitle="Delete draft?"
+                    confirmMessage="This permanently deletes the draft lunch."
+                    confirmLabel="Delete draft"
+                    variant="destructive"
+                  >
+                    Delete draft
+                  </ConfirmSubmit>
+                </form>
+              ) : null}
+            </div>
+          ) : null}
 
           {/* Once the lunch has started the questionnaire matters most. */}
-          {questionnaireOpen ? questionnaireCard : null}
+          {questionnaireStarted ? questionnaireCard : null}
 
           {/* Capacity & cutoff */}
-          <div className="grid gap-6 md:grid-cols-2">
-            <Card>
-              <CardHeader>
-                <CardTitle>Capacity</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <form
-                  action={setCapacityAction.bind(null, slug, lunch.id)}
-                  className="flex items-end gap-2"
-                >
-                  <div className="flex-1 space-y-2">
-                    <Label htmlFor="capacity">
-                      Seats booked at the restaurant
-                    </Label>
-                    <Input
-                      id="capacity"
-                      name="capacity"
-                      type="number"
-                      min={0}
-                      defaultValue={lunch.capacity}
-                    />
-                  </div>
-                  <Button type="submit" variant="outline">
-                    Update
-                  </Button>
-                </form>
-                <p className="mt-2 text-xs text-muted-foreground">
-                  Raising it auto-promotes the waitlist (with emails). Lowering
-                  it never bumps anyone already confirmed. Sort out any overflow
-                  by hand.
-                </p>
-              </CardContent>
-            </Card>
+          {ctx.isAdmin ? (
+            <div className="grid gap-6 md:grid-cols-2">
+              <Card>
+                <CardHeader>
+                  <CardTitle>Capacity</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <form
+                    action={setCapacityAction.bind(null, slug, lunch.id)}
+                    className="flex items-end gap-2"
+                  >
+                    <div className="flex-1 space-y-2">
+                      <Label htmlFor="capacity">
+                        Seats booked at the restaurant
+                      </Label>
+                      <Input
+                        id="capacity"
+                        name="capacity"
+                        type="number"
+                        min={0}
+                        defaultValue={lunch.capacity}
+                      />
+                    </div>
+                    <Button type="submit" variant="outline">
+                      Update
+                    </Button>
+                  </form>
+                  <p className="mt-2 text-xs text-muted-foreground">
+                    Raising it auto-promotes the waitlist (with emails). Lowering
+                    it never bumps anyone already confirmed. Sort out any overflow
+                    by hand.
+                  </p>
+                </CardContent>
+              </Card>
 
-            <Card>
-              <CardHeader>
-                <CardTitle>Sign-up cutoff</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <form
-                  action={setCutoffAction.bind(null, slug, lunch.id)}
-                  className="flex items-end gap-2"
-                >
-                  <div className="flex-1 space-y-2">
-                    <Label htmlFor="cutoffAt">
-                      {cutoffPassed ? "Locked. Move it to reopen" : "Locks at"}
-                    </Label>
-                    <Input
-                      id="cutoffAt"
-                      name="cutoffAt"
-                      type="datetime-local"
-                      defaultValue={toDatetimeLocalValue(
-                        lunch.signup_cutoff_at,
-                        ctx.club.timezone
-                      )}
-                    />
-                  </div>
-                  <Button type="submit" variant="outline">
-                    Save
-                  </Button>
-                </form>
-                <p className="mt-2 text-xs text-muted-foreground">
-                  Clear it to leave sign-ups open until the lunch. Times are
-                  in {ctx.club.timezone}.
-                </p>
-              </CardContent>
-            </Card>
-          </div>
+              <Card>
+                <CardHeader>
+                  <CardTitle>Sign-up cutoff</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <form
+                    action={setCutoffAction.bind(null, slug, lunch.id)}
+                    className="flex items-end gap-2"
+                  >
+                    <div className="flex-1 space-y-2">
+                      <Label htmlFor="cutoffAt">
+                        {cutoffPassed ? "Locked. Move it to reopen" : "Locks at"}
+                      </Label>
+                      <Input
+                        id="cutoffAt"
+                        name="cutoffAt"
+                        type="datetime-local"
+                        defaultValue={toDatetimeLocalValue(
+                          lunch.signup_cutoff_at,
+                          ctx.club.timezone
+                        )}
+                      />
+                    </div>
+                    <Button type="submit" variant="outline">
+                      Save
+                    </Button>
+                  </form>
+                  <p className="mt-2 text-xs text-muted-foreground">
+                    Clear it to leave sign-ups open until the lunch. Times are
+                    in {ctx.club.timezone}.
+                  </p>
+                </CardContent>
+              </Card>
+            </div>
+          ) : null}
 
           {/* Manually add a member */}
-          {(lunch.status === "draft" || lunch.status === "released") &&
+          {ctx.isAdmin &&
+          (lunch.status === "draft" || lunch.status === "released") &&
           addable.length > 0 ? (
             <Card>
               <CardHeader>
@@ -854,7 +874,7 @@ export default async function LunchDetailPage({
             </CardContent>
           </Card>
 
-          {questionnaireOpen ? null : questionnaireCard}
+          {questionnaireStarted ? null : questionnaireCard}
         </section>
       ) : null}
     </div>

@@ -2,8 +2,9 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { requireCommittee, errorMessage } from "@/lib/action-helpers";
+import { requireAdmin, errorMessage } from "@/lib/action-helpers";
 import { canonicalTimeZone } from "@/lib/format";
+import { QUESTIONNAIRE_CLOSE_DAYS } from "@/lib/questionnaire";
 import type { FormState } from "./auth";
 
 const settingsSchema = z.object({
@@ -12,6 +13,11 @@ const settingsSchema = z.object({
   committeePriorityDays: z.coerce.number().int().min(0).max(60),
   membersOnlyDays: z.coerce.number().int().min(0).max(90),
   guestsPhaseDays: z.coerce.number().int().min(0).max(90),
+  questionnaireCloseDays: z.coerce
+    .number()
+    .int()
+    .min(QUESTIONNAIRE_CLOSE_DAYS.min, "The questionnaire stays open at least 1 day")
+    .max(QUESTIONNAIRE_CLOSE_DAYS.max, "The questionnaire closes within 60 days"),
   timezone: z
     .string()
     .trim()
@@ -34,13 +40,14 @@ export async function updateClubSettingsAction(
   formData: FormData
 ): Promise<FormState> {
   try {
-    const ctx = await requireCommittee(slug);
+    const ctx = await requireAdmin(slug);
     const parsed = settingsSchema.safeParse({
       name: formData.get("name"),
       cutoffDays: formData.get("cutoffDays"),
       committeePriorityDays: formData.get("committeePriorityDays"),
       membersOnlyDays: formData.get("membersOnlyDays"),
       guestsPhaseDays: formData.get("guestsPhaseDays"),
+      questionnaireCloseDays: formData.get("questionnaireCloseDays"),
       timezone: formData.get("timezone"),
     });
     if (!parsed.success) return { error: parsed.error.issues[0].message };
@@ -53,6 +60,7 @@ export async function updateClubSettingsAction(
         committee_priority_days: d.committeePriorityDays,
         members_only_days: d.membersOnlyDays,
         guests_phase_days: d.guestsPhaseDays,
+        questionnaire_close_days: d.questionnaireCloseDays,
       })
       .eq("id", ctx.club.id);
     if (error) return { error: error.message };

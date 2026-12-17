@@ -87,7 +87,7 @@ export default async function DashboardPage({
     if (nextPhase === "not_open") {
       return nextCopy?.title ?? "Sign-ups not open yet";
     }
-    if (nextPhase === "committee" && !ctx.isCommittee) {
+    if (nextPhase === "committee" && !ctx.committeeSignup) {
       return "Committee only for now";
     }
     return "Sign up";
@@ -122,7 +122,7 @@ export default async function DashboardPage({
         title={ctx.membership.first_name || "Home"}
         description="Upcoming lunches and sign-ups."
       >
-        {ctx.isCommittee ? (
+        {ctx.isAdmin ? (
           <Button render={<Link href={`/c/${slug}/lunches/new`} />}>
             <PlusIcon />
             New lunch
@@ -181,12 +181,12 @@ export default async function DashboardPage({
           icon={CalendarOffIcon}
           title="Nothing on the calendar"
           description={
-            ctx.isCommittee
+            ctx.isAdmin
               ? "Create the first lunch and release it once the restaurant is booked."
               : "The next lunch shows up here once the committee releases it."
           }
           action={
-            ctx.isCommittee ? (
+            ctx.isAdmin ? (
               <Button render={<Link href={`/c/${slug}/lunches/new`} />}>
                 <PlusIcon />
                 New lunch

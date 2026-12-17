@@ -26,6 +26,8 @@ export interface Club {
   guests_phase_days: number;
   /** IANA zone that lunch dates, start times and windows are read in. */
   timezone: string;
+  /** Days after the lunch date that members can answer the questionnaire. */
+  questionnaire_close_days: number;
   created_at: string;
 }
 
@@ -45,6 +47,11 @@ export interface Membership {
   /** Committee notes on the membership. */
   comments: string | null;
   role: MemberRole;
+  /**
+   * Runs the club in the app: lunches, attendees, members, venues, settings.
+   * Separate from role: the rest of the committee only reads.
+   */
+  is_admin: boolean;
   status: MembershipStatus;
   joined_on: string;
   created_at: string;
@@ -93,6 +100,8 @@ export interface Lunch {
   questionnaire_id: string | null;
   /** When the questionnaire email went out, the morning after. */
   questionnaire_email_sent_at: string | null;
+  /** When the reminder went out, the day before the questionnaire closes. */
+  questionnaire_reminder_sent_at: string | null;
   created_at: string;
 }
 

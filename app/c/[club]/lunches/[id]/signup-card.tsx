@@ -30,7 +30,8 @@ interface SignupCardProps {
   phase: SignupPhase;
   phaseTitle: string | null;
   phaseDetail: string | null;
-  isCommittee: boolean;
+  /** Signs up in the committee-only window (the committee role). */
+  committeeSignup: boolean;
   mySignup: {
     status: string;
     guest_count: number;
@@ -84,7 +85,7 @@ export function SignupCard({
   phase,
   phaseTitle,
   phaseDetail,
-  isCommittee,
+  committeeSignup,
   mySignup,
   myGuests,
   previousGuests,
@@ -228,7 +229,7 @@ export function SignupCard({
     );
   }
 
-  if (phase === "not_open" && !isCommittee) {
+  if (phase === "not_open" && !committeeSignup) {
     return (
       <ClosedCard
         mySignup={null}
@@ -238,7 +239,7 @@ export function SignupCard({
     );
   }
 
-  if (phase === "committee" && !isCommittee) {
+  if (phase === "committee" && !committeeSignup) {
     return (
       <ClosedCard
         mySignup={null}

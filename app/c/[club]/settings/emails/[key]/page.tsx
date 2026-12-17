@@ -24,7 +24,7 @@ export default async function EmailEditPage({
   const { club: slug, key } = await params;
   const { error } = await searchParams;
   const ctx = await getClubContext(slug);
-  if (!ctx.isCommittee) notFound();
+  if (!ctx.isAdmin) notFound();
   const def = emailDef(key);
   if (!def) notFound();
 

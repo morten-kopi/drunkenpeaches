@@ -18,7 +18,7 @@ export default async function NewLunchPage({
   const { club: slug } = await params;
   const { venue: initialVenueId } = await searchParams;
   const ctx = await getClubContext(slug);
-  if (!ctx.isCommittee) notFound();
+  if (!ctx.isAdmin) notFound();
 
   const supabase = await createClient();
   const { data: venues } = await supabase

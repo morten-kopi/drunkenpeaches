@@ -15,7 +15,7 @@ export default async function EditLunchPage({
 }) {
   const { club: slug, id } = await params;
   const ctx = await getClubContext(slug);
-  if (!ctx.isCommittee) notFound();
+  if (!ctx.isAdmin) notFound();
 
   const supabase = await createClient();
   const [{ data: lunch }, { data: venues }] = await Promise.all([

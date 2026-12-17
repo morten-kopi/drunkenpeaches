@@ -35,10 +35,10 @@ export async function requireMember(slug: string) {
   };
 }
 
-export async function requireCommittee(slug: string) {
+/** Every change to the club's data. The rest of the committee only reads. */
+export async function requireAdmin(slug: string) {
   const ctx = await requireMember(slug);
-  if (ctx.membership.role !== "committee")
-    throw new ActionError("Committee only");
+  if (!ctx.membership.is_admin) throw new ActionError("Only admins can do this");
   return ctx;
 }
 

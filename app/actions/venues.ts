@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { requireCommittee, errorMessage } from "@/lib/action-helpers";
+import { requireAdmin, errorMessage } from "@/lib/action-helpers";
 import type { Venue } from "@/lib/types";
 import type { FormState } from "./auth";
 
@@ -31,7 +31,7 @@ export async function createVenueAction(
 ): Promise<VenueFormState> {
   let venue: VenueFormState["venue"];
   try {
-    const ctx = await requireCommittee(slug);
+    const ctx = await requireAdmin(slug);
     const parsed = venueSchema.safeParse({
       name: formData.get("name"),
       address: String(formData.get("address") ?? ""),
@@ -70,7 +70,7 @@ export async function updateVenueAction(
   formData: FormData
 ): Promise<VenueFormState> {
   try {
-    const ctx = await requireCommittee(slug);
+    const ctx = await requireAdmin(slug);
     const parsed = venueSchema.safeParse({
       name: formData.get("name"),
       address: String(formData.get("address") ?? ""),
@@ -103,7 +103,7 @@ export async function updateVenueAction(
 export async function restoreVenueAction(slug: string, venueId: string) {
   let err: string | null = null;
   try {
-    const ctx = await requireCommittee(slug);
+    const ctx = await requireAdmin(slug);
     const { error } = await ctx.supabase
       .from("venues")
       .update({ status: "approved" })
@@ -120,7 +120,7 @@ export async function restoreVenueAction(slug: string, venueId: string) {
 export async function deleteVenueAction(slug: string, venueId: string) {
   let err: string | null = null;
   try {
-    const ctx = await requireCommittee(slug);
+    const ctx = await requireAdmin(slug);
     // Deleting would null lunches.venue_id and lose where past lunches were
     // held, so a venue with lunches is archived instead.
     const { count } = await ctx.supabase

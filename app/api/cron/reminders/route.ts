@@ -15,17 +15,27 @@ import { addClubDays, lunchStartAt } from "@/lib/signup-phases";
 import { guestPolicy, seatsTaken, type Lunch, type Signup } from "@/lib/types";
 import { guestNames } from "@/lib/guests";
 import {
-  QUESTIONNAIRE_EMAIL_DAYS,
+  QUESTIONNAIRE_CLOSE_DAYS,
   mayAnswer,
   questionnaireEmailWindow,
+  questionnaireLastDay,
+  questionnaireReminderWindow,
 } from "@/lib/questionnaire";
 
 export const dynamic = "force-dynamic";
 
 type LunchRow = Lunch & {
-  clubs: { name: string; slug: string; timezone: string } | null;
+  clubs: {
+    name: string;
+    slug: string;
+    timezone: string;
+    questionnaire_close_days: number;
+  } | null;
   venues: { name: string; address: string | null } | null;
 };
+
+const LUNCH_SELECT =
+  "*, clubs(name, slug, timezone, questionnaire_close_days), venues(name, address)";
 
 type MemberRow = {
   email: string;
@@ -39,7 +49,8 @@ type ReminderColumn =
   | "members_reminder_sent_at"
   | "guests_reminder_sent_at"
   | "reminder_sent_at"
-  | "questionnaire_email_sent_at";
+  | "questionnaire_email_sent_at"
+  | "questionnaire_reminder_sent_at";
 
 const toRecipient = (m: Pick<MemberRow, "email" | "first_name" | "full_name">) => ({
   email: m.email,
@@ -65,8 +76,9 @@ const emailLunchOf = (lunch: LunchRow, clubSlug: string): EmailLunch => ({
  * - guest registration opens: every active member, if the lunch takes
  *   guests and seats are free
  * - the lunch itself: everyone confirmed
- * and, the morning after a lunch with the questionnaire on, the questionnaire
- * to everyone who had a seat and hasn't answered yet.
+ * and, for a lunch with the questionnaire on, to everyone who had a seat and
+ * hasn't answered yet: the questionnaire the morning after the lunch, and a
+ * reminder the day before it closes.
  * A run that misses the day before still sends on the day, until the moment
  * itself has passed. A reminder Resend refuses outright is retried the same way.
  * The member reminder is the exception: it says "tomorrow", so it goes only on
@@ -86,7 +98,7 @@ export async function GET(request: NextRequest) {
   // on its own club's clock below.
   const { data, error } = await admin
     .from("lunches")
-    .select("*, clubs(name, slug, timezone), venues(name, address)")
+    .select(LUNCH_SELECT)
     .eq("status", "released")
     .gte("lunch_date", dateInZone(addClubDays(now, -2, "UTC"), "UTC"));
   if (error) {
@@ -252,27 +264,27 @@ export async function GET(request: NextRequest) {
     }
   }
 
-  // The questionnaire, the morning after the lunch, for up to a week if
-  // Resend refuses it. The lunch may be marked completed by then.
+  // The questionnaire, the morning after the lunch, and the reminder the day
+  // before it closes, which follows an email sent on an earlier day. Each is
+  // retried on the next run if Resend refuses it, until the questionnaire
+  // closes. The lunch may be marked completed by then.
   const { data: past, error: pastError } = await admin
     .from("lunches")
-    .select("*, clubs(name, slug, timezone), venues(name, address)")
+    .select(LUNCH_SELECT)
     .in("status", ["released", "completed"])
     .eq("questionnaire_enabled", true)
-    .is("questionnaire_email_sent_at", null)
+    .is("questionnaire_reminder_sent_at", null)
     .gte(
       "lunch_date",
-      dateInZone(addClubDays(now, -(QUESTIONNAIRE_EMAIL_DAYS + 2), "UTC"), "UTC")
+      dateInZone(addClubDays(now, -(QUESTIONNAIRE_CLOSE_DAYS.max + 2), "UTC"), "UTC")
     )
     .lte("lunch_date", dateInZone(now, "UTC"));
   if (pastError) {
     return NextResponse.json({ error: pastError.message }, { status: 500 });
   }
-  for (const lunch of (past ?? []) as LunchRow[]) {
-    if (!lunch.clubs) continue;
-    if (questionnaireEmailWindow(lunch, lunch.clubs.timezone, now) !== "due") continue;
-    if (!(await claimFor(lunch, "questionnaire_email_sent_at"))) continue;
 
+  // Members who had a seat, weren't marked as no-show and haven't answered.
+  async function notAnswered(lunch: LunchRow) {
     const [{ data: seats }, { data: answered }] = await Promise.all([
       admin
         .from("signups")
@@ -282,22 +294,53 @@ export async function GET(request: NextRequest) {
       admin.from("questionnaire_responses").select("membership_id").eq("lunch_id", lunch.id),
     ]);
     const done = new Set((answered ?? []).map((a) => a.membership_id as string));
-    const recipients = (seats ?? []).flatMap((s) => {
+    return (seats ?? []).flatMap((s) => {
       const m = s.memberships as unknown as (MemberRow & { status: string }) | null;
       if (!m || m.status !== "active" || !mayAnswer(s) || done.has(s.membership_id)) {
         return [];
       }
       return [toRecipient(m)];
     });
-    await settleFor(
-      lunch,
-      "questionnaire_email_sent_at",
-      await sendQuestionnaireRequest({
-        recipients,
-        club: { id: lunch.club_id, name: lunch.clubs.name },
-        lunch: emailLunchOf(lunch, lunch.clubs.slug),
-      })
-    );
+  }
+
+  for (const lunch of (past ?? []) as LunchRow[]) {
+    const club = lunch.clubs;
+    if (!club) continue;
+    const timeZone = club.timezone;
+    const closeDays = club.questionnaire_close_days;
+    const ask = async (
+      column: "questionnaire_email_sent_at" | "questionnaire_reminder_sent_at",
+      key: "lunch_questionnaire" | "questionnaire_reminder"
+    ) =>
+      settleFor(
+        lunch,
+        column,
+        await sendQuestionnaireRequest({
+          key,
+          recipients: await notAnswered(lunch),
+          club: { id: lunch.club_id, name: club.name },
+          lunch: emailLunchOf(lunch, club.slug),
+          lastDay: questionnaireLastDay(lunch, closeDays, timeZone),
+        })
+      );
+
+    if (!lunch.questionnaire_email_sent_at) {
+      if (
+        questionnaireEmailWindow(lunch, closeDays, timeZone, now) === "due" &&
+        (await claimFor(lunch, "questionnaire_email_sent_at"))
+      ) {
+        await ask("questionnaire_email_sent_at", "lunch_questionnaire");
+      }
+      continue;
+    }
+
+    if (
+      dateInZone(lunch.questionnaire_email_sent_at, timeZone) < todayInZone(timeZone, now) &&
+      questionnaireReminderWindow(lunch, closeDays, timeZone, now) === "due" &&
+      (await claimFor(lunch, "questionnaire_reminder_sent_at"))
+    ) {
+      await ask("questionnaire_reminder_sent_at", "questionnaire_reminder");
+    }
   }
 
   return NextResponse.json({

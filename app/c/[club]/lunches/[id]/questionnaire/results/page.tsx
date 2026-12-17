@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { ClipboardListIcon } from "lucide-react";
 import { getClubContext } from "@/lib/club-context";
 import { createClient } from "@/lib/supabase/server";
-import { fmtDate } from "@/lib/format";
+import { fmtDate, fmtDateShort } from "@/lib/format";
 import {
   average,
   choiceQuestions,
@@ -12,7 +12,9 @@ import {
   hasQuestionnaire,
   mayAnswer,
   questionnaireFor,
+  questionnaireLastDay,
   questionnairePath,
+  questionnaireState,
   ratingQuestions,
   scaleMax,
   summarize,
@@ -142,9 +144,23 @@ export default async function QuestionnaireResultsPage({
     tallyChoice(q, responses.map((r) => r.answers))
   );
 
+  const closeDays = ctx.club.questionnaire_close_days;
+  const state = questionnaireState(lunch, closeDays, ctx.club.timezone);
+  const lastDay = fmtDateShort(
+    questionnaireLastDay(lunch, closeDays, ctx.club.timezone)
+  );
+
   return (
     <div className="space-y-8">
       {header}
+
+      {hasQuestionnaire(lunch) ? (
+        <p className="text-sm text-muted-foreground">
+          {state === "closed"
+            ? `Closed at the end of ${lastDay}. These results are final.`
+            : `Members can answer until the end of ${lastDay}.`}
+        </p>
+      ) : null}
 
       <section className="grid gap-4 sm:grid-cols-2">
         <Card className="gap-1 p-5">

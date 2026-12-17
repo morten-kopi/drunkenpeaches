@@ -95,6 +95,8 @@ export async function createClubAction(
       first_name: firstName,
       last_name: lastName,
       role: "committee",
+      // The founder runs the new club.
+      is_admin: true,
       status: "active",
     });
     if (memErr) return { error: memErr.message };

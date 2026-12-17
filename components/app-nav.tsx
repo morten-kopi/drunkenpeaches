@@ -33,7 +33,12 @@ interface AppNavProps {
   clubSlug: string;
   clubName: string;
   memberName: string;
+  /** Sees the committee's pages. */
   isCommittee: boolean;
+  /** Changes the club's settings. */
+  isAdmin: boolean;
+  /** Shown under the member's name: Admin, Committee or Member. */
+  roleLabel: string;
 }
 
 export function AppNav({
@@ -41,6 +46,8 @@ export function AppNav({
   clubName,
   memberName,
   isCommittee,
+  isAdmin,
+  roleLabel,
 }: AppNavProps) {
   const pathname = usePathname();
   const [moreOpen, setMoreOpen] = useState(false);
@@ -57,7 +64,7 @@ export function AppNav({
     ...(isCommittee
       ? [{ href: `${base}/venues`, label: "Venues", icon: UtensilsIcon }]
       : []),
-    ...(isCommittee
+    ...(isAdmin
       ? [{ href: `${base}/settings`, label: "Settings", icon: SettingsIcon }]
       : []),
     { href: `${base}/profile`, label: "My profile", icon: UserIcon },
@@ -70,8 +77,6 @@ export function AppNav({
 
   const isActive = (href: string) => pathname.startsWith(href);
   const moreActive = moreLinks.some((l) => isActive(l.href));
-
-  const roleLabel = isCommittee ? "Committee" : "Member";
 
   const submitSignout = () => signoutRef.current?.requestSubmit();
 

@@ -88,7 +88,7 @@ export default async function LunchesPage({
         title="Lunches"
         description="Upcoming and past lunches."
       >
-        {ctx.isCommittee ? (
+        {ctx.isAdmin ? (
           <Button render={<Link href={`/c/${slug}/lunches/new`} />}>
             <PlusIcon />
             New lunch
@@ -103,12 +103,12 @@ export default async function LunchesPage({
             icon={CalendarOffIcon}
             title="Nothing on the calendar"
             description={
-              ctx.isCommittee
+              ctx.isAdmin
                 ? "Create a lunch and release it once the restaurant is booked."
                 : "The next lunch shows up here once the committee releases it."
             }
             action={
-              ctx.isCommittee ? (
+              ctx.isAdmin ? (
                 <Button render={<Link href={`/c/${slug}/lunches/new`} />}>
                   <PlusIcon />
                   New lunch

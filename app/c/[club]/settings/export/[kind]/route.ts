@@ -20,7 +20,7 @@ const EXPORTS: Record<string, (s: Supabase, ctx: ClubContext) => Promise<Export>
   attendance: attendanceCsv,
 };
 
-/** Committee only: one of the club's lists as a CSV download. */
+/** Admins only: one of the club's lists as a CSV download. */
 export async function GET(
   _request: Request,
   { params }: { params: Promise<{ club: string; kind: string }> }
@@ -29,7 +29,7 @@ export async function GET(
   const build = EXPORTS[kind];
   if (!build) notFound();
   const ctx = await getClubContext(slug);
-  if (!ctx.isCommittee) notFound();
+  if (!ctx.isAdmin) notFound();
 
   const supabase = await createClient();
   const { headers, rows } = await build(supabase, ctx);
