@@ -126,7 +126,8 @@ Tenant = **club/chapter**. Isolation is enforced at the **database** via Postgre
   with lunch history is archived instead of deleted). Created from the
   Venues page or from the venue picker on the lunch form.
 - **lunches** — venue, date/time, fixed `capacity`, `status`
-  (draft → released → completed / cancelled), `signup_opens_at` /
+  (draft → released → completed / cancelled; completed is set by the daily
+  cron the morning after, see [Email](#email-resend-implemented)), `signup_opens_at` /
   `members_open_at` / `guests_open_at` / `signup_cutoff_at`, and the
   lunch's own guest decision (`guests_allowed`, `max_guests_per_member`;
   there is no club default since 00006). Phase logic lives in
@@ -320,6 +321,13 @@ deadline it is skipped rather than sent the same morning. Both emails carry
 the last day to answer (`{closes}`). A refused send is retried on the next
 run until the questionnaire closes. Lunches already past when 00013 ran have
 the questionnaire off. Changing a lunch's date clears both marks.
+
+**Completing lunches.** Last, the same daily cron marks every released lunch
+whose date has passed on its club's clock as completed, so a lunch becomes
+completed the morning after it. An admin can also do it earlier with "Mark
+completed". Completed is what opens attendance (Present / No-show) on the
+lunch page, and it closes the roster: no adding or removing members, and no
+cancelling. The questionnaire runs for released and completed lunches alike.
 
 ## Design system (UI, 2026 redesign)
 

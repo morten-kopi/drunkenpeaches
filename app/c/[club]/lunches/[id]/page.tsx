@@ -708,7 +708,7 @@ export default async function LunchDetailPage({
                 <form action={completeLunchAction.bind(null, slug, lunch.id)}>
                   <ConfirmSubmit
                     confirmTitle="Mark completed?"
-                    confirmMessage="You can then record attendance for this lunch."
+                    confirmMessage="You can then record attendance for this lunch. This happens by itself the morning after the lunch."
                     confirmLabel="Mark completed"
                     variant="outline"
                   >

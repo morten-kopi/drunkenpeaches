@@ -84,6 +84,8 @@ const emailLunchOf = (lunch: LunchRow, clubSlug: string): EmailLunch => ({
  * The member reminder is the exception: it says "tomorrow", so it goes only on
  * the day before, and the "sign-ups now open" email (/api/cron/open) covers
  * the day itself.
+ * Last, every released lunch whose date has passed on its club's clock is
+ * marked completed.
  */
 export async function GET(request: NextRequest) {
   const auth = request.headers.get("authorization");
@@ -343,9 +345,37 @@ export async function GET(request: NextRequest) {
     }
   }
 
+  // The morning after a lunch (club time) it is marked completed, which lets
+  // admins record attendance. Nothing above is due for it any more, and the
+  // questionnaire reads completed lunches too.
+  const completed: string[] = [];
+  const { data: clubs, error: clubsError } = await admin
+    .from("clubs")
+    .select("id, timezone");
+  if (clubsError) {
+    return NextResponse.json({ error: clubsError.message, sent, failed }, { status: 500 });
+  }
+  for (const club of (clubs ?? []) as { id: string; timezone: string }[]) {
+    const { data: rows, error: completeError } = await admin
+      .from("lunches")
+      .update({ status: "completed" })
+      .eq("club_id", club.id)
+      .eq("status", "released")
+      .lt("lunch_date", todayInZone(club.timezone, now))
+      .select("id");
+    if (completeError) {
+      return NextResponse.json(
+        { error: completeError.message, sent, failed, completed },
+        { status: 500 }
+      );
+    }
+    completed.push(...(rows ?? []).map((r) => r.id as string));
+  }
+
   return NextResponse.json({
     lunches: (data?.length ?? 0) + (past?.length ?? 0),
     sent,
     failed,
+    completed,
   });
 }
