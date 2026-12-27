@@ -16,6 +16,7 @@ export type EmailKey =
   | "lunch_changed"
   | "lunch_cancelled"
   | "committee_opens"
+  | "committee_open_now"
   | "members_open"
   | "members_open_now"
   | "guests_open"
@@ -176,6 +177,24 @@ export const EMAILS: EmailDef[] = [
     subject: "{lunch}: committee sign-ups open {opens_day}",
     heading: "Committee sign-ups",
     body: "Hi {name},\n\nCommittee sign-ups for **{lunch}** open on **{opens}**. {members_follow}\n\nThe lunch is on **{date}** at {time}, at {venue_address}.",
+  },
+  {
+    key: "committee_open_now",
+    name: "Committee sign-ups now open",
+    when: "The next morning, when a lunch is released too late for the email above and members cannot sign up yet",
+    to: "Committee members not yet signed up",
+    button: "View lunch and sign up",
+    placeholders: [
+      ...lunchPlaceholders(P.firstName),
+      {
+        key: "members_follow",
+        about: "When members can sign up",
+        sample: "All members can sign up from Wed 4 Nov 2026, 09:00.",
+      },
+    ],
+    subject: "{lunch}: committee sign-ups are now open",
+    heading: "Committee sign-ups now open",
+    body: "Hi {name},\n\nCommittee sign-ups for **{lunch}** are now open. {members_follow}\n\nThe lunch is on **{date}** at {time}, at {venue_address}.",
   },
   {
     key: "members_open",

@@ -182,8 +182,8 @@ async function guestNamesOf(ctx: Ctx, lunchId: string, signupId: string) {
 
 /**
  * Clear the reminder for any window the edit moved, so it goes out again.
- * The "sign-ups now open" email only goes again when member sign-ups move
- * into the future: once it has gone, sign-ups are open.
+ * The committee email and the "sign-ups now open" email only go again when
+ * their window moves into the future: once open, there is nothing to repeat.
  */
 function remindersToResend(
   before: Lunch,
@@ -199,9 +199,11 @@ function remindersToResend(
   const moved = (a: string | null, b: string | null) =>
     (a ? Date.parse(a) : null) !== (b ? Date.parse(b) : null);
   return {
-    ...(moved(before.signup_opens_at, after.signup_opens_at) && {
-      committee_reminder_sent_at: null,
-    }),
+    ...(moved(before.signup_opens_at, after.signup_opens_at) &&
+      after.signup_opens_at != null &&
+      Date.parse(after.signup_opens_at) > Date.now() && {
+        committee_reminder_sent_at: null,
+      }),
     ...(moved(before.members_open_at, after.members_open_at) && {
       members_reminder_sent_at: null,
     }),

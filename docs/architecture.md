@@ -295,6 +295,12 @@ the next run, until its moment passes. The member reminder says "open
 tomorrow", so it goes only on the day before; a missed day is covered by the
 email below. It has no button, since there is nothing to do yet.
 
+A missed committee reminder is caught up on the next run even after the
+committee window has opened, until members can sign up. It then goes as
+"Committee sign-ups now open", only to committee members not yet signed up,
+and shares the `committee_reminder_sent_at` mark. This is what a lunch
+released after its committee window opened gets.
+
 **Sign-ups now open (00011).** At the moment member sign-ups open
 (`members_open_at`), every active member without a confirmed or waitlisted
 seat gets a "sign-ups now open" email with a "View lunch and sign up" button,

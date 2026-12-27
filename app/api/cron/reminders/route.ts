@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import {
+  sendCommitteeOpenNow,
   sendCommitteeOpensReminder,
   sendGuestsOpenReminder,
   sendLunchReminder,
@@ -38,6 +39,7 @@ const LUNCH_SELECT =
   "*, clubs(name, slug, timezone, questionnaire_close_days), venues(name, address)";
 
 type MemberRow = {
+  id: string;
   email: string;
   first_name: string;
   full_name: string;
@@ -81,6 +83,9 @@ const emailLunchOf = (lunch: LunchRow, clubSlug: string): EmailLunch => ({
  * reminder the day before it closes.
  * A run that misses the day before still sends on the day, until the moment
  * itself has passed. A reminder Resend refuses outright is retried the same way.
+ * The committee reminder is caught up for longer: once its window has opened, a
+ * "now open" version goes to the committee members not yet signed up, until
+ * members can sign up. That covers a lunch released after its window opened.
  * The member reminder is the exception: it says "tomorrow", so it goes only on
  * the day before, and the "sign-ups now open" email (/api/cron/open) covers
  * the day itself.
@@ -112,7 +117,7 @@ export async function GET(request: NextRequest) {
     if (!membersByClub.has(clubId)) {
       const { data: rows } = await admin
         .from("memberships")
-        .select("email, first_name, full_name, role")
+        .select("id, email, first_name, full_name, role")
         .eq("club_id", clubId)
         .eq("status", "active");
       membersByClub.set(clubId, (rows ?? []) as MemberRow[]);
@@ -186,6 +191,31 @@ export async function GET(request: NextRequest) {
         lunch: info,
         opens: moment(lunch.signup_opens_at),
         membersOpen: lunch.members_open_at ? moment(lunch.members_open_at) : null,
+      }));
+    }
+
+    // Missed, usually because the lunch was released late: say it is open now.
+    if (
+      lunch.signup_opens_at != null &&
+      lunch.members_open_at != null &&
+      now >= new Date(lunch.signup_opens_at) &&
+      now < new Date(lunch.members_open_at) &&
+      (await claim("committee_reminder_sent_at"))
+    ) {
+      const members = await activeMembers(lunch.club_id);
+      const { data: signups } = await admin
+        .from("signups")
+        .select("membership_id")
+        .eq("lunch_id", lunch.id)
+        .in("status", ["confirmed", "waitlisted"]);
+      const signedUp = new Set((signups ?? []).map((s) => s.membership_id as string));
+      await settle("committee_reminder_sent_at", await sendCommitteeOpenNow({
+        recipients: members
+          .filter((m) => m.role === "committee" && !signedUp.has(m.id))
+          .map(toRecipient),
+        club: emailClub,
+        lunch: info,
+        membersOpen: moment(lunch.members_open_at),
       }));
     }
 
