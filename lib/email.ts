@@ -341,6 +341,31 @@ export async function sendCommitteeOpensReminder(opts: {
   );
 }
 
+/**
+ * Committee registration opened without the reminder above, usually because
+ * the lunch was released late. Committee members not yet signed up.
+ */
+export async function sendCommitteeOpenNow(opts: {
+  recipients: Recipient[];
+  club: EmailClub;
+  lunch: EmailLunch;
+  membersOpen: Moment;
+}) {
+  const content = await wording(opts.club.id, "committee_open_now");
+  const button = lunchButton(opts.lunch, emailDef("committee_open_now")!.button);
+  return sendEach(opts.recipients, (r) =>
+    compose(
+      content,
+      {
+        ...lunchValues(opts.club, opts.lunch, r.name),
+        members_follow: `All members can sign up from ${opts.membersOpen.at}.`,
+      },
+      opts.club.name,
+      button
+    )
+  );
+}
+
 type MembersOpen = {
   recipients: Recipient[];
   club: EmailClub;
