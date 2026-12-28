@@ -193,7 +193,9 @@ Tenant = **club/chapter**. Isolation is enforced at the **database** via Postgre
   over the members who answered (`lib/questionnaire.ts`). Venues show the
   same scores, pooled over every answer to their lunches: on each venue's
   card and page, and ranked on Venues → Rankings, all time or per calendar
-  year of the lunch date, overall and per question. Each answer is scored
+  year of the lunch date, overall and per question. All time ranks venues;
+  a year ranks each lunch on its own, so a venue that hosts twice has two
+  places. Each answer is scored
   with its own version's weights; per-question rankings follow the question
   key, with the newest version's wording. Pooled scores are on the newest
   version's scale: a rating on another scale is stretched onto it end to

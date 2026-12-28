@@ -15,6 +15,7 @@ import {
   type Score,
 } from "@/lib/questionnaire";
 import { plural } from "@/lib/email-templates";
+import { fmtDateShort } from "@/lib/format";
 import type { Venue } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -24,18 +25,21 @@ import { VenuesTabs } from "../venues-tabs";
 
 export const metadata: Metadata = { title: "Venue rankings" };
 
+/** A venue over all time, or one of its lunches within a year. */
 type Ranked = {
+  key: string;
+  href: string;
   venue: Pick<Venue, "id" | "name">;
   score: Score;
+  /** The lunch's date, when each lunch is ranked on its own. */
+  lunchDate: string | null;
 };
 
 function RankedList({
-  slug,
   rows,
   value,
   detail,
 }: {
-  slug: string;
   rows: Ranked[];
   value: (r: Ranked) => number | null | undefined;
   detail?: (r: Ranked) => string;
@@ -47,7 +51,7 @@ function RankedList({
   return (
     <ol className="divide-y divide-border">
       {ranked.map(({ item, value: v, place }) => (
-        <li key={item.venue.id} className="flex items-center gap-3 py-2.5">
+        <li key={item.key} className="flex items-center gap-3 py-2.5">
           <span
             className={cn(
               "flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold tabular-nums",
@@ -61,7 +65,7 @@ function RankedList({
           </span>
           <div className="min-w-0 flex-1">
             <Link
-              href={`/c/${slug}/venues/${item.venue.id}`}
+              href={item.href}
               className="block truncate text-sm font-medium text-foreground underline-offset-4 hover:underline"
             >
               {item.venue.name}
@@ -111,10 +115,27 @@ export default async function VenueRankingsPage({
 
   // Every period on the newest scale, so a year can be compared with another.
   const scale = currentScale(questionnaires);
-  const scores = scoreGroups(inPeriod, (r) => r.venueId, scale);
-  const rows: Ranked[] = [...scores].flatMap(([venueId, score]) => {
-    const venue = venues.get(venueId);
-    return venue ? [{ venue, score }] : [];
+  // Within a year every lunch stands on its own, so a venue that hosts twice
+  // is ranked twice. All time compares venues, over all their lunches.
+  const scores = scoreGroups(
+    inPeriod,
+    (r) => (year ? r.lunchId : r.venueId),
+    scale
+  );
+  const lunches = new Map(inPeriod.map((r) => [r.lunchId, r]));
+  const rows: Ranked[] = [...scores].flatMap(([key, score]) => {
+    const lunch = year ? lunches.get(key) : undefined;
+    const venue = venues.get(lunch?.venueId ?? key);
+    if (!venue) return [];
+    return [
+      {
+        key,
+        href: `/c/${slug}/${lunch ? "lunches" : "venues"}/${key}`,
+        venue,
+        score,
+        lunchDate: lunch?.lunchDate ?? null,
+      },
+    ];
   });
   const usedVersions = new Set(inPeriod.map((r) => r.questionnaireId));
   const questions = rankingQuestions(
@@ -173,7 +194,7 @@ export default async function VenueRankingsPage({
               <CardTitle>Overall</CardTitle>
               <p className="text-sm text-muted-foreground">
                 Each answer&apos;s weighted score, averaged over every answer
-                for the venue{year ? ` in ${year}` : ""}
+                for the {year ? "lunch" : "venue"}
                 {max != null ? `, out of ${max}` : ""}.
                 {rescaled && scale
                   ? ` Answers on an earlier scale are converted to ${scale.min} to ${scale.max}.`
@@ -182,11 +203,10 @@ export default async function VenueRankingsPage({
             </CardHeader>
             <CardContent>
               <RankedList
-                slug={slug}
                 rows={rows}
                 value={(r) => r.score.overall}
                 detail={(r) =>
-                  `${r.score.lunchIds.size} ${r.score.lunchIds.size === 1 ? "lunch" : "lunches"} · ${plural(r.score.answers, "answer")}`
+                  `${r.lunchDate ? fmtDateShort(r.lunchDate) : `${r.score.lunchIds.size} ${r.score.lunchIds.size === 1 ? "lunch" : "lunches"}`} · ${plural(r.score.answers, "answer")}`
                 }
               />
             </CardContent>
@@ -207,9 +227,13 @@ export default async function VenueRankingsPage({
                 </CardHeader>
                 <CardContent>
                   <RankedList
-                    slug={slug}
                     rows={rows}
                     value={(r) => r.score.byQuestion.get(q.key)}
+                    detail={
+                      year
+                        ? (r) => (r.lunchDate ? fmtDateShort(r.lunchDate) : "")
+                        : undefined
+                    }
                   />
                 </CardContent>
               </Card>
