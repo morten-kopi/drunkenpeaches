@@ -48,7 +48,7 @@ Import the repo and set the environment variables (see
 | `NEXT_PUBLIC_SUPABASE_URL` | Supabase project URL |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase anon key |
 | `SUPABASE_SERVICE_ROLE_KEY` | server-only; used for invites & cron |
-| `RESEND_API_KEY` | optional — emails skipped if unset |
+| `RESEND_API_KEY` | optional — emails skipped if unset. Delivery alerts need a full-access key |
 | `EMAIL_FROM` | e.g. `Beefsteaks & Burgundy <lunch@yourdomain.com>` |
 | `NEXT_PUBLIC_APP_URL` | your production URL (used in email links) |
 | `CRON_SECRET` | any random string; protects the reminder cron |

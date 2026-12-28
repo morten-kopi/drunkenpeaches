@@ -18,6 +18,10 @@ const settingsSchema = z.object({
     .int()
     .min(QUESTIONNAIRE_CLOSE_DAYS.min, "The questionnaire stays open at least 1 day")
     .max(QUESTIONNAIRE_CLOSE_DAYS.max, "The questionnaire closes within 60 days"),
+  copiesEmail: z.union([
+    z.literal(""),
+    z.email("Enter a valid email for the copies, or leave it empty"),
+  ]),
   timezone: z
     .string()
     .trim()
@@ -48,6 +52,7 @@ export async function updateClubSettingsAction(
       membersOnlyDays: formData.get("membersOnlyDays"),
       guestsPhaseDays: formData.get("guestsPhaseDays"),
       questionnaireCloseDays: formData.get("questionnaireCloseDays"),
+      copiesEmail: String(formData.get("copiesEmail") ?? "").trim(),
       timezone: formData.get("timezone"),
     });
     if (!parsed.success) return { error: parsed.error.issues[0].message };
@@ -61,6 +66,7 @@ export async function updateClubSettingsAction(
         members_only_days: d.membersOnlyDays,
         guests_phase_days: d.guestsPhaseDays,
         questionnaire_close_days: d.questionnaireCloseDays,
+        copies_email: d.copiesEmail || null,
       })
       .eq("id", ctx.club.id);
     if (error) return { error: error.message };

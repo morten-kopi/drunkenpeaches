@@ -28,6 +28,8 @@ export interface Club {
   timezone: string;
   /** Days after the lunch date that members can answer the questionnaire. */
   questionnaire_close_days: number;
+  /** Gets copies of group emails, delivery alerts and replies. Null = nobody. */
+  copies_email: string | null;
   created_at: string;
 }
 

@@ -160,6 +160,28 @@ export function SettingsForm({ slug, club }: { slug: string; club: Club }) {
         </CardContent>
       </Card>
 
+      <Card>
+        <CardHeader>
+          <CardTitle>Email copies</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-2">
+          <Label htmlFor="copiesEmail">Send copies and alerts to</Label>
+          <Input
+            id="copiesEmail"
+            name="copiesEmail"
+            type="email"
+            defaultValue={club.copies_email ?? ""}
+            className="max-w-sm"
+          />
+          <p className="text-xs text-muted-foreground">
+            Gets one copy of every email sent to a group, with the names of
+            those it went to, and an alert when an email cannot be delivered.
+            Members&apos; replies go here too, so they can see this address.
+            Sign-in codes are never copied. Leave empty for no copies.
+          </p>
+        </CardContent>
+      </Card>
+
       <FormError message={state.error} />
       <Button type="submit" loading={pending}>
         Save settings
