@@ -25,14 +25,13 @@ import { VenuesTabs } from "../venues-tabs";
 
 export const metadata: Metadata = { title: "Venue rankings" };
 
-/** A venue over all time, or one of its lunches within a year. */
+/** One lunch in the year's ranking. A venue that hosts twice is ranked twice. */
 type Ranked = {
   key: string;
   href: string;
   venue: Pick<Venue, "id" | "name">;
   score: Score;
-  /** The lunch's date, when each lunch is ranked on its own. */
-  lunchDate: string | null;
+  lunchDate: string;
 };
 
 function RankedList({
@@ -104,54 +103,38 @@ export default async function VenueRankingsPage({
     ((venueData ?? []) as Pick<Venue, "id" | "name">[]).map((v) => [v.id, v])
   );
 
-  // Years run on the lunch's own date, January to December.
+  // Years run on the lunch's own date, January to December. A year shows once
+  // it has answers; the newest is the default.
   const years = [...new Set(responses.map((r) => r.lunchDate.slice(0, 4)))].sort(
     (a, b) => b.localeCompare(a)
   );
-  const year = yearParam && years.includes(yearParam) ? yearParam : null;
-  const inPeriod = year
-    ? responses.filter((r) => r.lunchDate.startsWith(year))
-    : responses;
+  const year = yearParam && years.includes(yearParam) ? yearParam : years[0];
+  const inYear = responses.filter((r) => r.lunchDate.slice(0, 4) === year);
 
-  // Every period on the newest scale, so a year can be compared with another.
+  // Every year on the newest scale, so a year can be compared with another.
   const scale = currentScale(questionnaires);
-  // Within a year every lunch stands on its own, so a venue that hosts twice
-  // is ranked twice. All time compares venues, over all their lunches.
-  const scores = scoreGroups(
-    inPeriod,
-    (r) => (year ? r.lunchId : r.venueId),
-    scale
-  );
-  const lunches = new Map(inPeriod.map((r) => [r.lunchId, r]));
+  const scores = scoreGroups(inYear, (r) => r.lunchId, scale);
+  const lunches = new Map(inYear.map((r) => [r.lunchId, r]));
   const rows: Ranked[] = [...scores].flatMap(([key, score]) => {
-    const lunch = year ? lunches.get(key) : undefined;
-    const venue = venues.get(lunch?.venueId ?? key);
+    const lunch = lunches.get(key);
+    const venue = lunch && venues.get(lunch.venueId);
     if (!venue) return [];
     return [
       {
         key,
-        href: `/c/${slug}/${lunch ? "lunches" : "venues"}/${key}`,
+        href: `/c/${slug}/lunches/${key}`,
         venue,
         score,
-        lunchDate: lunch?.lunchDate ?? null,
+        lunchDate: lunch.lunchDate,
       },
     ];
   });
-  const usedVersions = new Set(inPeriod.map((r) => r.questionnaireId));
+  const usedVersions = new Set(inYear.map((r) => r.questionnaireId));
   const questions = rankingQuestions(
     questionnaires.filter((q) => usedVersions.has(q.id))
   );
   const max = scale?.max ?? null;
-  const rescaled = onOtherScale(inPeriod, scale);
-
-  const periods = [
-    { label: "All time", href: `/c/${slug}/venues/rankings`, active: year == null },
-    ...years.map((y) => ({
-      label: y,
-      href: `/c/${slug}/venues/rankings?year=${y}`,
-      active: year === y,
-    })),
-  ];
+  const rescaled = onOtherScale(inYear, scale);
 
   return (
     <div className="space-y-6">
@@ -171,20 +154,20 @@ export default async function VenueRankingsPage({
         />
       ) : (
         <>
-          <nav aria-label="Period" className="flex flex-wrap gap-2">
-            {periods.map((p) => (
+          <nav aria-label="Year" className="flex flex-wrap gap-2">
+            {years.map((y) => (
               <Link
-                key={p.label}
-                href={p.href}
-                aria-current={p.active ? "page" : undefined}
+                key={y}
+                href={`/c/${slug}/venues/rankings?year=${y}`}
+                aria-current={y === year ? "page" : undefined}
                 className={cn(
                   "rounded-full border px-3 py-1 text-sm transition-colors",
-                  p.active
+                  y === year
                     ? "border-primary bg-primary text-primary-foreground"
                     : "border-border bg-card text-muted-foreground hover:text-foreground"
                 )}
               >
-                {p.label}
+                {y}
               </Link>
             ))}
           </nav>
@@ -194,7 +177,7 @@ export default async function VenueRankingsPage({
               <CardTitle>Overall</CardTitle>
               <p className="text-sm text-muted-foreground">
                 Each answer&apos;s weighted score, averaged over every answer
-                for the {year ? "lunch" : "venue"}
+                for the lunch
                 {max != null ? `, out of ${max}` : ""}.
                 {rescaled && scale
                   ? ` Answers on an earlier scale are converted to ${scale.min} to ${scale.max}.`
@@ -206,7 +189,7 @@ export default async function VenueRankingsPage({
                 rows={rows}
                 value={(r) => r.score.overall}
                 detail={(r) =>
-                  `${r.lunchDate ? fmtDateShort(r.lunchDate) : `${r.score.lunchIds.size} ${r.score.lunchIds.size === 1 ? "lunch" : "lunches"}`} · ${plural(r.score.answers, "answer")}`
+                  `${fmtDateShort(r.lunchDate)} · ${plural(r.score.answers, "answer")}`
                 }
               />
             </CardContent>
@@ -229,11 +212,7 @@ export default async function VenueRankingsPage({
                   <RankedList
                     rows={rows}
                     value={(r) => r.score.byQuestion.get(q.key)}
-                    detail={
-                      year
-                        ? (r) => (r.lunchDate ? fmtDateShort(r.lunchDate) : "")
-                        : undefined
-                    }
+                    detail={(r) => fmtDateShort(r.lunchDate)}
                   />
                 </CardContent>
               </Card>
