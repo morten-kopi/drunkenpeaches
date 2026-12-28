@@ -336,8 +336,9 @@ sign in as that member. Club emails carry the address as reply-to; the sign-in
 email does not, since a reply would quote the code.
 For alerts, every email is tagged with `kind` and `club_id`, and Resend calls
 `/api/webhooks/resend` when one bounces, fails, is suppressed or is marked as
-spam. The route checks the signature (`RESEND_WEBHOOK_SECRET`) and emails the
-address who was not reached and why. Password resets carry no club, so they
+spam. The call is only a hint: the route reads the email back from Resend with
+`RESEND_API_KEY` (which must have full access) before it emails the address
+who was not reached and why, so there is no webhook secret to keep. Password resets carry no club, so they
 raise no alert. An email held back silently by a company filter raises none
 either: to Resend it was delivered.
 

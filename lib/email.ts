@@ -175,7 +175,7 @@ export async function sendDeliveryAlert(opts: {
   name: string | null;
   what: string;
   reason: string | null;
-  /** The webhook call's id: Resend may repeat a call, the alert goes once. */
+  /** The email and its problem: Resend may repeat a call, the alert goes once. */
   eventId: string;
 }): Promise<boolean> {
   // Named by its kind, never its subject: a sign-in email's subject holds the code.
