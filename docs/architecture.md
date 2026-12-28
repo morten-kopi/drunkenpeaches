@@ -201,6 +201,14 @@ Tenant = **club/chapter**. Isolation is enforced at the **database** via Postgre
   says so when that happened. A lunch's own results stay on its version's
   scale. A venue's page also pools its "Will you come back?" answers into
   one pie.
+- **Ratings from before the app** (00016) — answers without a member
+  (`membership_id` null). The club's ratings sheet has only totals, so the
+  imported rows add up to them: averages are exact, but one row is not one
+  member's combination. The 2026 sheet's four options are stored by meaning
+  on the five-point version: Excellent as Outstanding (5), Very Good as 4,
+  Fair as 2 and Poor as 1; only Good (3) is new. Lunches from before the app
+  are completed, with no sign-ups and the questionnaire off; the pages hide
+  the seats and the roster of a completed lunch nobody signed up for.
 - **Dropped in 00010**: `sign_up_for_lunch`, `update_my_guests` and
   `committee_add_signup`, replaced by the guest-aware functions in 00008.
 - **Unused since 00006**, kept until a cleanup migration drops them:

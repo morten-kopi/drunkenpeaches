@@ -214,7 +214,8 @@ export default async function LunchDetailPage({
     score: number | null;
     max: number | null;
   } | null = null;
-  if (ctx.isCommittee && questionnaireStarted) {
+  // Off, but maybe rated before the app: those answers show too.
+  if (ctx.isCommittee && (questionnaireStarted || !questionnaireOn)) {
     const [form, { data: responses }] = await Promise.all([
       questionnaireFor(supabase, lunch),
       supabase
@@ -236,6 +237,9 @@ export default async function LunchDetailPage({
       max: form ? scaleMax(form.questions) : null,
     };
   }
+
+  // Lunches from before the app have no attendees on record.
+  const noRoster = lunch.status === "completed" && signups.length === 0;
 
   const restaurantList = restaurantListText(
     { ...lunch, venueName: lunch.venues?.name ?? null },
@@ -263,7 +267,27 @@ export default async function LunchDetailPage({
           <CardTitle>Questionnaire</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
-          {!lunch.questionnaire_enabled ? (
+          {!lunch.questionnaire_enabled && questionnaireStats?.answered ? (
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-sm text-foreground">
+                {questionnaireStats.answered} answered
+                <span className="text-muted-foreground">
+                  {" "}
+                  · overall score {fmtScore(questionnaireStats.score)}
+                  {questionnaireStats.max != null
+                    ? ` out of ${questionnaireStats.max}`
+                    : ""}
+                </span>
+              </p>
+              <Button
+                variant="outline"
+                size="sm"
+                render={<Link href={`${questionnaireLink}/results`} />}
+              >
+                See the answers
+              </Button>
+            </div>
+          ) : !lunch.questionnaire_enabled ? (
             <p className="text-sm text-muted-foreground">
               Off for this lunch.
               {ctx.isAdmin
@@ -385,7 +409,7 @@ export default async function LunchDetailPage({
           ) : null}
         </div>
 
-        {lunch.status !== "draft" ? (
+        {lunch.status !== "draft" && !noRoster ? (
           <Card className="shrink-0 gap-3 p-5 md:w-72">
             <SeatMeter
               taken={taken}
@@ -464,7 +488,7 @@ export default async function LunchDetailPage({
       ) : null}
 
       {/* Who's coming */}
-      {lunch.status !== "draft" ? (
+      {lunch.status !== "draft" && !noRoster ? (
         <section className="grid gap-6 md:grid-cols-2">
           <Card>
             <CardHeader>
