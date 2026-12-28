@@ -117,14 +117,17 @@ export default async function QuestionnaireResultsPage({
 
   const eligible = ((signupData ?? []) as unknown as SignupRow[]).filter(mayAnswer);
   const answered = new Set(responses.map((r) => r.membership_id));
-  const waiting = eligible
+  // Ratings from before the app have no members, comments or choices.
+  const imported =
+    responses.length > 0 && responses.every((r) => r.membership_id == null);
+  const waiting = (imported ? [] : eligible)
     .filter((s) => !answered.has(s.membership_id))
     .map((s) => s.memberships?.full_name ?? "Unknown")
     .sort((a, b) => a.localeCompare(b));
 
   const ratings = ratingQuestions(form.questions);
-  const choices = choiceQuestions(form.questions);
-  const texts = form.questions.filter((q) => q.type === "text");
+  const choices = imported ? [] : choiceQuestions(form.questions);
+  const texts = imported ? [] : form.questions.filter((q) => q.type === "text");
   const comments = texts
     .map((q) => ({
       question: q,
@@ -154,7 +157,11 @@ export default async function QuestionnaireResultsPage({
     <div className="space-y-8">
       {header}
 
-      {hasQuestionnaire(lunch) ? (
+      {imported ? (
+        <p className="text-sm text-muted-foreground">
+          From the club&apos;s ratings sheet, from before the app.
+        </p>
+      ) : hasQuestionnaire(lunch) ? (
         <p className="text-sm text-muted-foreground">
           {state === "closed"
             ? `Closed at the end of ${lastDay}. These results are final.`
@@ -184,9 +191,11 @@ export default async function QuestionnaireResultsPage({
           <p className="text-sm text-muted-foreground">Answered</p>
           <p className="font-heading text-4xl text-foreground tabular-nums">
             {responses.length}
-            <span className="ml-1.5 text-base text-muted-foreground">
-              of {eligible.length} who had a seat
-            </span>
+            {imported ? null : (
+              <span className="ml-1.5 text-base text-muted-foreground">
+                of {eligible.length} who had a seat
+              </span>
+            )}
           </p>
         </Card>
       </section>

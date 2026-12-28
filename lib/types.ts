@@ -157,7 +157,8 @@ export interface QuestionnaireResponse {
   id: string;
   club_id: string;
   lunch_id: string;
-  membership_id: string;
+  /** Null for ratings from before the app, where only totals are known. */
+  membership_id: string | null;
   questionnaire_id: string;
   answers: QuestionnaireAnswers;
   created_at: string;

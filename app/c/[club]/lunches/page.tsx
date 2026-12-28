@@ -69,7 +69,8 @@ export default async function LunchesPage({
         date={l.lunch_date}
         venueName={l.venues?.name}
         taken={seatsTaken(ls)}
-        capacity={l.capacity}
+        // Lunches from before the app have no attendees on record.
+        capacity={l.status === "completed" && ls.length === 0 ? null : l.capacity}
         waitlisted={ls.filter((s) => s.status === "waitlisted").length}
         mySignupStatus={mine?.status}
         phaseLabel={
