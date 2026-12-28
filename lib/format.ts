@@ -9,6 +9,11 @@ export function fmtDateShort(date: string) {
   return format(parseISO(date), "EEE d MMM yyyy");
 }
 
+/** Without the weekday, for lists of dates. */
+export function fmtDateCompact(date: string) {
+  return format(parseISO(date), "d MMM yyyy");
+}
+
 export function fmtTime(time: string) {
   return time.slice(0, 5);
 }

@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import {
+  CalendarIcon,
   ChevronDownIcon,
   MapPinIcon,
   StarIcon,
@@ -10,6 +11,7 @@ import {
 } from "lucide-react";
 import { getClubContext } from "@/lib/club-context";
 import { createClient } from "@/lib/supabase/server";
+import { fmtDateCompact } from "@/lib/format";
 import type { Venue } from "@/lib/types";
 import { Card } from "@/components/ui/card";
 import { PageHeader } from "@/components/page-header";
@@ -40,15 +42,27 @@ export default async function VenuesPage({
   if (!ctx.isCommittee) notFound();
 
   const supabase = await createClient();
-  const [{ data }, { responses, questionnaires }] = await Promise.all([
+  const [{ data }, { data: lunchData }, { responses, questionnaires }] = await Promise.all([
     supabase
       .from("venues")
       .select("*")
       .eq("club_id", ctx.club.id)
       .order("name"),
+    supabase
+      .from("lunches")
+      .select("venue_id, lunch_date")
+      .eq("club_id", ctx.club.id)
+      .eq("status", "completed")
+      .not("venue_id", "is", null)
+      .order("lunch_date", { ascending: false }),
     loadVenueResponses(supabase, ctx.club.id),
   ]);
   const venues = (data ?? []) as Venue[];
+  // When the club has been to each venue, newest first.
+  const visits = new Map<string, string[]>();
+  for (const l of (lunchData ?? []) as { venue_id: string; lunch_date: string }[]) {
+    visits.set(l.venue_id, [...(visits.get(l.venue_id) ?? []), l.lunch_date]);
+  }
   // All-time questionnaire scores, by venue, on the newest scale.
   const scale = currentScale(questionnaires);
   const scores = scoreGroups(responses, (r) => r.venueId, scale);
@@ -91,6 +105,19 @@ export default async function VenuesPage({
                   <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
                     <MapPinIcon className="size-3.5 shrink-0" />
                     {v.address}
+                  </p>
+                ) : null}
+                {visits.has(v.id) ? (
+                  <p className="flex items-start gap-1.5 text-sm text-muted-foreground tabular-nums">
+                    <CalendarIcon className="mt-0.5 size-3.5 shrink-0" />
+                    <span>
+                      <span className="sr-only">Lunches held: </span>
+                      {visits
+                        .get(v.id)!
+                        // Non-breaking spaces, so a date never splits over two lines.
+                        .map((d) => fmtDateCompact(d).replaceAll(" ", "\u00a0"))
+                        .join(", ")}
+                    </span>
                   </p>
                 ) : null}
                 {v.default_capacity ? (
