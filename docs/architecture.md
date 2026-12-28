@@ -326,6 +326,21 @@ nothing. A second job deletes pg_cron run history older than a week. Moving
 member sign-ups into the future clears the mark, so the email goes at the new
 time.
 
+**Copies, alerts and replies (00017).** `clubs.copies_email` (Settings →
+Email copies) is one address that follows the club's emails. Every email to a
+group (`sendGroup` in `lib/email.ts`: the reminders, sign-ups open, lunch
+changed or cancelled, questionnaire) sends it one copy, with the names of the
+recipients on top. Emails to one person (seat confirmed, waitlisted) are not
+copied, and sign-in codes and password resets never are: whoever holds one can
+sign in as that member. Club emails carry the address as reply-to; the sign-in
+email does not, since a reply would quote the code.
+For alerts, every email is tagged with `kind` and `club_id`, and Resend calls
+`/api/webhooks/resend` when one bounces, fails, is suppressed or is marked as
+spam. The route checks the signature (`RESEND_WEBHOOK_SECRET`) and emails the
+address who was not reached and why. Password resets carry no club, so they
+raise no alert. An email held back silently by a company filter raises none
+either: to Resend it was delivered.
+
 **Questionnaire (00013, 00015).** The same daily cron sends the
 questionnaire the morning after a lunch with it turned on, to every active
 member who had a confirmed seat, wasn't marked as no-show and hasn't

@@ -57,6 +57,7 @@ type ReminderColumn =
 const toRecipient = (m: Pick<MemberRow, "email" | "first_name" | "full_name">) => ({
   email: m.email,
   name: m.first_name || m.full_name,
+  fullName: m.full_name,
 });
 
 const emailLunchOf = (lunch: LunchRow, clubSlug: string): EmailLunch => ({

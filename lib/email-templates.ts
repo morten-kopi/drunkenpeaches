@@ -380,6 +380,14 @@ export function emailHtml(opts: {
   </div>`;
 }
 
+/** The box on top of the committee's copy: who the email went to. */
+export function committeeNote(lines: string[]) {
+  return `
+  <div style="font-family: Arial, sans-serif; font-size: 13px; line-height: 1.5; max-width: 512px; margin: 0 auto; padding: 16px 24px; background: #f5f5f4; color: #44403c;">
+    ${lines.map((l) => `<p style="margin: 0 0 8px;">${esc(l)}</p>`).join("\n")}
+  </div>`;
+}
+
 // ---------- shared phrasing for computed placeholders ------------------------
 
 export function plural(n: number, noun: string) {

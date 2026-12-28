@@ -5,6 +5,7 @@ import { questionnaireUrl } from "@/lib/questionnaire";
 import {
   contentFor,
   emailDef,
+  committeeNote,
   emailHtml,
   guestsSentence,
   plural,
@@ -36,13 +37,40 @@ export type EmailLunch = {
   venueAddress?: string | null;
 };
 
-export type Recipient = { email: string; name: string };
+/** `name` greets them in the email; `fullName` lists them in the committee's copy. */
+export type Recipient = { email: string; name: string; fullName?: string };
+
+/** Stands in for the recipient in the committee's copy. */
+const BLANK: Recipient = { email: "", name: "[name]" };
 
 /** A moment shown two ways: "Thu 15 Oct 2026" and "Thu 15 Oct 2026, 12:15". */
 export type Moment = { day: string; at: string };
 
+/** What Resend hands back with a delivery problem, see /api/webhooks/resend. */
+type SendOptions = {
+  clubId?: string;
+  /** An EmailKey, "sign_in_code", "copy" or "alert". */
+  kind: string;
+  replyTo?: string | null;
+  /** Resend sends an email with a key it has seen in the last day only once. */
+  idempotencyKey?: string;
+};
+
+function envelope({ clubId, kind, replyTo }: SendOptions) {
+  return {
+    from: FROM(),
+    ...(replyTo ? { replyTo } : {}),
+    tags: [{ name: "kind", value: kind }, ...(clubId ? [{ name: "club_id", value: clubId }] : [])],
+  };
+}
+
 /** False when Resend refused the email. Skipped without RESEND_API_KEY counts as sent. */
-async function send(to: string, subject: string, html: string): Promise<boolean> {
+async function send(
+  to: string,
+  subject: string,
+  html: string,
+  options: SendOptions
+): Promise<boolean> {
   const apiKey = process.env.RESEND_API_KEY;
   if (!apiKey) {
     console.log(`[email skipped — no RESEND_API_KEY] to=${to} subject="${subject}"`);
@@ -50,7 +78,10 @@ async function send(to: string, subject: string, html: string): Promise<boolean>
   }
   try {
     const resend = new Resend(apiKey);
-    const { error } = await resend.emails.send({ from: FROM(), to, subject, html });
+    const { error } = await resend.emails.send(
+      { ...envelope(options), to, subject, html },
+      options.idempotencyKey ? { idempotencyKey: options.idempotencyKey } : undefined
+    );
     if (error) {
       console.error(`[email failed] to=${to} subject="${subject}"`, error);
       return false;
@@ -63,36 +94,108 @@ async function send(to: string, subject: string, html: string): Promise<boolean>
   }
 }
 
+/** One email to one member or guest about the club; replies go to the copies address. */
+async function sendClubEmail(
+  to: string,
+  message: { subject: string; html: string },
+  club: EmailClub,
+  key: EmailKey
+) {
+  return send(to, message.subject, message.html, {
+    clubId: club.id,
+    kind: key,
+    replyTo: await copiesEmail(club.id),
+  });
+}
+
 /**
- * One email per recipient, sent in batches (Resend takes up to 100 per call).
- * False when Resend accepted none of them, so the caller can try again later.
- * Without RESEND_API_KEY nothing is sent and it counts as done.
+ * An email to a group: one per recipient, sent in batches (Resend takes up to
+ * 100 per call), then one copy to the club's copies address. `blank` stands in
+ * for the recipient in the copy. False when Resend accepted none of them, so
+ * the caller can try again later. Without RESEND_API_KEY nothing is sent and
+ * it counts as done.
  */
-async function sendEach<R extends Recipient>(
-  recipients: R[],
-  message: (r: R) => { subject: string; html: string }
-): Promise<boolean> {
+async function sendGroup<R extends Recipient>(opts: {
+  key: EmailKey;
+  club: EmailClub;
+  recipients: R[];
+  blank: R;
+  message: (r: R) => { subject: string; html: string };
+}): Promise<boolean> {
+  const { key, club, recipients, message } = opts;
   if (!recipients.length) return true;
+  const copyTo = await copiesEmail(club.id);
   const apiKey = process.env.RESEND_API_KEY;
+  const accepted: R[] = [];
+  const refused: R[] = [];
   if (!apiKey) {
     for (const r of recipients) {
       console.log(`[email skipped — no RESEND_API_KEY] to=${r.email} subject="${message(r).subject}"`);
     }
-    return true;
-  }
-  const resend = new Resend(apiKey);
-  let delivered = false;
-  for (let i = 0; i < recipients.length; i += 100) {
-    const chunk = recipients.slice(i, i + 100).map((r) => ({ to: r.email, ...message(r) }));
-    try {
-      const { error } = await resend.batch.send(chunk.map((m) => ({ from: FROM(), ...m })));
-      if (error) console.error(`[email batch failed] subject="${chunk[0].subject}"`, error);
-      else delivered = true;
-    } catch (err) {
-      console.error(`[email batch failed] subject="${chunk[0].subject}"`, err);
+    accepted.push(...recipients);
+  } else {
+    const resend = new Resend(apiKey);
+    const shared = envelope({ clubId: club.id, kind: key, replyTo: copyTo });
+    for (let i = 0; i < recipients.length; i += 100) {
+      const chunk = recipients.slice(i, i + 100);
+      const emails = chunk.map((r) => ({ ...shared, to: r.email, ...message(r) }));
+      try {
+        const { error } = await resend.batch.send(emails);
+        if (error) console.error(`[email batch failed] subject="${emails[0].subject}"`, error);
+        (error ? refused : accepted).push(...chunk);
+      } catch (err) {
+        console.error(`[email batch failed] subject="${emails[0].subject}"`, err);
+        refused.push(...chunk);
+      }
     }
   }
-  return delivered;
+  if (!accepted.length) return false;
+
+  if (copyTo) {
+    const m = message(opts.blank);
+    const names = (list: R[]) => list.map((r) => r.fullName || r.name || r.email).join(", ");
+    const people = (n: number) => (n === 1 ? "1 person" : `${n} people`);
+    const lines = [`Sent to ${people(accepted.length)}: ${names(accepted)}.`];
+    if (refused.length) lines.push(`Not sent to ${people(refused.length)}: ${names(refused)}.`);
+    await send(copyTo, `Copy: ${m.subject}`, committeeNote(lines) + m.html, {
+      clubId: club.id,
+      kind: "copy",
+    });
+  }
+  return true;
+}
+
+/** Tells the club's copies address that an email did not reach someone. */
+export async function sendDeliveryAlert(opts: {
+  to: string;
+  clubId: string;
+  clubName: string;
+  kind: string;
+  address: string;
+  name: string | null;
+  what: string;
+  reason: string | null;
+  /** The webhook call's id: Resend may repeat a call, the alert goes once. */
+  eventId: string;
+}): Promise<boolean> {
+  // Named by its kind, never its subject: a sign-in email's subject holds the code.
+  const email = opts.kind === "sign_in_code" ? "Sign-in code" : emailDef(opts.kind)?.name ?? "Email";
+  const who = opts.name ?? opts.address;
+  return send(
+    opts.to,
+    `Email problem: ${who}`,
+    emailHtml({
+      heading: "Email problem",
+      body: renderBody("**{email}** to {who}.\n\n{what}\n\n{reason}", {
+        email,
+        who: opts.name ? `${opts.name} (${opts.address})` : opts.address,
+        what: opts.what,
+        reason: opts.reason ? `Reason given: ${opts.reason}` : "",
+      }),
+      clubName: opts.clubName,
+    }),
+    { clubId: opts.clubId, kind: "alert", idempotencyKey: `alert-${opts.eventId}` }
+  );
 }
 
 // ---------- the club's wording ------------------------------------------------
@@ -123,6 +226,33 @@ function wording(clubId: string, key: EmailKey): Promise<EmailContent> {
   })();
   recent.set(id, { at: Date.now(), content });
   return content;
+}
+
+/**
+ * The address that follows the club's emails (clubs.copies_email), or null.
+ * Never blocks an email: if it can't be read there is no copy.
+ */
+const recentCopies = new Map<string, { at: number; email: Promise<string | null> }>();
+
+export function copiesEmail(clubId: string): Promise<string | null> {
+  const hit = recentCopies.get(clubId);
+  if (hit && Date.now() - hit.at < 5000) return hit.email;
+  const email = (async () => {
+    try {
+      const { data, error } = await createAdminClient()
+        .from("clubs")
+        .select("copies_email")
+        .eq("id", clubId)
+        .maybeSingle();
+      if (error) throw error;
+      return (data?.copies_email as string | null) ?? null;
+    } catch (err) {
+      console.error("[email] no copies address", err);
+      return null;
+    }
+  })();
+  recentCopies.set(clubId, { at: Date.now(), email });
+  return email;
 }
 
 function compose(
@@ -186,18 +316,21 @@ export async function sendPasswordResetEmail(opts: { to: string; resetLink: stri
          <a href="${opts.resetLink}" style="background: #1c1917; color: #fafaf9; padding: 12px 24px; text-decoration: none; border-radius: 6px;">Reset password</a>
        </p>
        <p style="font-size: 13px; color: #78716c;">If you did not ask for this, you can ignore this email.</p>`,
-    })
+    }),
+    { kind: "password_reset" }
   );
 }
 
 /**
  * The sign-in code, with a button that does the same. The code is in the
- * subject too, so a phone shows it in the notification.
+ * subject too, so a phone shows it in the notification. Never copied to the
+ * committee, and no reply-to: a reply would quote the code.
  */
 export async function sendSignInCodeEmail(opts: {
   to: string;
   code: string;
   link: string;
+  clubId?: string;
   clubName?: string;
 }) {
   await send(
@@ -211,7 +344,8 @@ export async function sendSignInCodeEmail(opts: {
        <p style="margin: 0 0 16px; font-size: 13px; color: #78716c;">If you did not ask to sign in, you can ignore this email.</p>`,
       clubName: opts.clubName,
       button: { label: "Sign in", url: opts.link },
-    })
+    }),
+    { clubId: opts.clubId, kind: "sign_in_code" }
   );
 }
 
@@ -233,7 +367,7 @@ export async function sendSignupConfirmed(opts: {
     },
     opts.club.name
   );
-  await send(opts.to, m.subject, m.html);
+  await sendClubEmail(opts.to, m, opts.club, "signup_confirmed");
 }
 
 export async function sendWaitlisted(opts: {
@@ -247,7 +381,7 @@ export async function sendWaitlisted(opts: {
     lunchValues(opts.club, opts.lunch, opts.name),
     opts.club.name
   );
-  await send(opts.to, m.subject, m.html);
+  await sendClubEmail(opts.to, m, opts.club, "waitlisted");
 }
 
 export async function sendPromoted(opts: {
@@ -261,7 +395,7 @@ export async function sendPromoted(opts: {
     lunchValues(opts.club, opts.lunch, opts.name),
     opts.club.name
   );
-  await send(opts.to, m.subject, m.html);
+  await sendClubEmail(opts.to, m, opts.club, "promoted");
 }
 
 /** To a guest once their seat is confirmed. False when Resend refused it. */
@@ -277,40 +411,49 @@ export async function sendGuestConfirmed(opts: {
     { ...lunchValues(opts.club, opts.lunch, opts.name), name: opts.name, host: opts.host },
     opts.club.name
   );
-  return send(opts.to, m.subject, m.html);
+  return sendClubEmail(opts.to, m, opts.club, "guest_confirmed");
 }
 
+/** Members confirmed or waitlisted, and their confirmed guests. */
 export async function sendLunchCancelled(opts: {
-  to: string;
-  name: string;
+  recipients: Recipient[];
   club: EmailClub;
   lunch: EmailLunch;
 }) {
-  const m = compose(
-    await wording(opts.club.id, "lunch_cancelled"),
-    lunchValues(opts.club, opts.lunch, opts.name),
-    opts.club.name
-  );
-  await send(opts.to, m.subject, m.html);
+  const content = await wording(opts.club.id, "lunch_cancelled");
+  return sendGroup({
+    key: "lunch_cancelled",
+    club: opts.club,
+    recipients: opts.recipients,
+    blank: BLANK,
+    message: (r) =>
+      compose(content, lunchValues(opts.club, opts.lunch, r.name), opts.club.name),
+  });
 }
 
+/** Members confirmed or waitlisted, and their confirmed guests. */
 export async function sendLunchChanged(opts: {
-  to: string;
-  name: string;
+  /** Guests can't sign in, so they get no button. */
+  recipients: (Recipient & { isGuest?: boolean })[];
   club: EmailClub;
   lunch: EmailLunch;
   /** One line per change, e.g. "New date: Friday 4 December 2026". */
   changes: string[];
-  /** Guests can't sign in, so they get no button. */
-  forGuest?: boolean;
 }) {
-  const m = compose(
-    await wording(opts.club.id, "lunch_changed"),
-    { ...lunchValues(opts.club, opts.lunch, opts.name), changes: opts.changes.join("\n") },
-    opts.club.name,
-    opts.forGuest ? undefined : lunchButton(opts.lunch)
-  );
-  await send(opts.to, m.subject, m.html);
+  const content = await wording(opts.club.id, "lunch_changed");
+  return sendGroup({
+    key: "lunch_changed",
+    club: opts.club,
+    recipients: opts.recipients,
+    blank: BLANK as Recipient & { isGuest?: boolean },
+    message: (r) =>
+      compose(
+        content,
+        { ...lunchValues(opts.club, opts.lunch, r.name), changes: opts.changes.join("\n") },
+        opts.club.name,
+        r.isGuest ? undefined : lunchButton(opts.lunch)
+      ),
+  });
 }
 
 // ---------- scheduled reminders (sent by /api/cron/reminders) ----------------
@@ -324,21 +467,26 @@ export async function sendCommitteeOpensReminder(opts: {
   membersOpen: Moment | null;
 }) {
   const content = await wording(opts.club.id, "committee_opens");
-  return sendEach(opts.recipients, (r) =>
-    compose(
-      content,
-      {
-        ...lunchValues(opts.club, opts.lunch, r.name),
-        opens: opts.opens.at,
-        opens_day: opts.opens.day,
-        members_follow: opts.membersOpen
-          ? `All members can sign up from ${opts.membersOpen.at}.`
-          : "",
-      },
-      opts.club.name,
-      lunchButton(opts.lunch)
-    )
-  );
+  return sendGroup({
+    key: "committee_opens",
+    club: opts.club,
+    recipients: opts.recipients,
+    blank: BLANK,
+    message: (r) =>
+      compose(
+        content,
+        {
+          ...lunchValues(opts.club, opts.lunch, r.name),
+          opens: opts.opens.at,
+          opens_day: opts.opens.day,
+          members_follow: opts.membersOpen
+            ? `All members can sign up from ${opts.membersOpen.at}.`
+            : "",
+        },
+        opts.club.name,
+        lunchButton(opts.lunch)
+      ),
+  });
 }
 
 /**
@@ -353,17 +501,22 @@ export async function sendCommitteeOpenNow(opts: {
 }) {
   const content = await wording(opts.club.id, "committee_open_now");
   const button = lunchButton(opts.lunch, emailDef("committee_open_now")!.button);
-  return sendEach(opts.recipients, (r) =>
-    compose(
-      content,
-      {
-        ...lunchValues(opts.club, opts.lunch, r.name),
-        members_follow: `All members can sign up from ${opts.membersOpen.at}.`,
-      },
-      opts.club.name,
-      button
-    )
-  );
+  return sendGroup({
+    key: "committee_open_now",
+    club: opts.club,
+    recipients: opts.recipients,
+    blank: BLANK,
+    message: (r) =>
+      compose(
+        content,
+        {
+          ...lunchValues(opts.club, opts.lunch, r.name),
+          members_follow: `All members can sign up from ${opts.membersOpen.at}.`,
+        },
+        opts.club.name,
+        button
+      ),
+  });
 }
 
 type MembersOpen = {
@@ -395,9 +548,14 @@ function membersOpenValues(opts: MembersOpen, name: string) {
  */
 export async function sendMembersOpenReminder(opts: MembersOpen) {
   const content = await wording(opts.club.id, "members_open");
-  return sendEach(opts.recipients, (r) =>
-    compose(content, membersOpenValues(opts, r.name), opts.club.name)
-  );
+  return sendGroup({
+    key: "members_open",
+    club: opts.club,
+    recipients: opts.recipients,
+    blank: BLANK,
+    message: (r) =>
+      compose(content, membersOpenValues(opts, r.name), opts.club.name),
+  });
 }
 
 /**
@@ -407,9 +565,14 @@ export async function sendMembersOpenReminder(opts: MembersOpen) {
 export async function sendMembersOpenNow(opts: MembersOpen) {
   const content = await wording(opts.club.id, "members_open_now");
   const button = lunchButton(opts.lunch, emailDef("members_open_now")!.button);
-  return sendEach(opts.recipients, (r) =>
-    compose(content, membersOpenValues(opts, r.name), opts.club.name, button)
-  );
+  return sendGroup({
+    key: "members_open_now",
+    club: opts.club,
+    recipients: opts.recipients,
+    blank: BLANK,
+    message: (r) =>
+      compose(content, membersOpenValues(opts, r.name), opts.club.name, button),
+  });
 }
 
 /** The day before guests may be added, when seats are free. Every active member. */
@@ -422,20 +585,25 @@ export async function sendGuestsOpenReminder(opts: {
   seatsLeft: number;
 }) {
   const content = await wording(opts.club.id, "guests_open");
-  return sendEach(opts.recipients, (r) =>
-    compose(
-      content,
-      {
-        ...lunchValues(opts.club, opts.lunch, r.name),
-        opens: opts.opens.at,
-        opens_day: opts.opens.day,
-        max_guests: plural(opts.maxPerMember, "guest"),
-        seats_free: `${plural(opts.seatsLeft, "seat")} ${opts.seatsLeft === 1 ? "is" : "are"} still free`,
-      },
-      opts.club.name,
-      lunchButton(opts.lunch)
-    )
-  );
+  return sendGroup({
+    key: "guests_open",
+    club: opts.club,
+    recipients: opts.recipients,
+    blank: BLANK,
+    message: (r) =>
+      compose(
+        content,
+        {
+          ...lunchValues(opts.club, opts.lunch, r.name),
+          opens: opts.opens.at,
+          opens_day: opts.opens.day,
+          max_guests: plural(opts.maxPerMember, "guest"),
+          seats_free: `${plural(opts.seatsLeft, "seat")} ${opts.seatsLeft === 1 ? "is" : "are"} still free`,
+        },
+        opts.club.name,
+        lunchButton(opts.lunch)
+      ),
+  });
 }
 
 /**
@@ -455,17 +623,22 @@ export async function sendQuestionnaireRequest(opts: {
     label: emailDef(opts.key)!.button!,
     url: questionnaireUrl(opts.lunch.clubSlug, opts.lunch.id),
   };
-  return sendEach(opts.recipients, (r) =>
-    compose(
-      content,
-      {
-        ...lunchValues(opts.club, opts.lunch, r.name),
-        closes: fmtDateShort(opts.lastDay),
-      },
-      opts.club.name,
-      button
-    )
-  );
+  return sendGroup({
+    key: opts.key,
+    club: opts.club,
+    recipients: opts.recipients,
+    blank: BLANK,
+    message: (r) =>
+      compose(
+        content,
+        {
+          ...lunchValues(opts.club, opts.lunch, r.name),
+          closes: fmtDateShort(opts.lastDay),
+        },
+        opts.club.name,
+        button
+      ),
+  });
 }
 
 /** The day before the lunch. Everyone with a confirmed place. */
@@ -475,15 +648,20 @@ export async function sendLunchReminder(opts: {
   lunch: EmailLunch;
 }) {
   const content = await wording(opts.club.id, "lunch_reminder");
-  return sendEach(opts.recipients, (r) =>
-    compose(
-      content,
-      {
-        ...lunchValues(opts.club, opts.lunch, r.name),
-        guests: guestsSentence(r.guestCount, r.guestNames),
-      },
-      opts.club.name,
-      lunchButton(opts.lunch)
-    )
-  );
+  return sendGroup({
+    key: "lunch_reminder",
+    club: opts.club,
+    recipients: opts.recipients,
+    blank: { ...BLANK, guestCount: 0, guestNames: null },
+    message: (r) =>
+      compose(
+        content,
+        {
+          ...lunchValues(opts.club, opts.lunch, r.name),
+          guests: guestsSentence(r.guestCount, r.guestNames),
+        },
+        opts.club.name,
+        lunchButton(opts.lunch)
+      ),
+  });
 }

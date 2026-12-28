@@ -90,7 +90,7 @@ export async function GET(request: NextRequest) {
     const signedUp = new Set((signups ?? []).map((s) => s.membership_id as string));
     const recipients = ((members ?? []) as MemberRow[])
       .filter((m) => !signedUp.has(m.id))
-      .map((m) => ({ email: m.email, name: m.first_name || m.full_name }));
+      .map((m) => ({ email: m.email, name: m.first_name || m.full_name, fullName: m.full_name }));
 
     const timeZone = club.timezone;
     const moment = (iso: string): Moment => ({

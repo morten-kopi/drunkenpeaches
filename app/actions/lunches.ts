@@ -397,35 +397,23 @@ export async function updateLunchAction(
           .select("memberships(email, full_name)")
           .eq("lunch_id", lunchId)
           .in("status", ["confirmed", "waitlisted"]);
-        await Promise.all(
-          (affected ?? []).map((s) => {
-            const m = s.memberships as unknown as {
-              email: string;
-              full_name: string;
-            } | null;
-            if (!m) return Promise.resolve();
-            return sendLunchChanged({
-              to: m.email,
-              name: m.full_name,
-              club: ctx.club,
-              lunch: emailLunch(ctx, after),
-              changes,
-            });
-          })
-        );
+        const members = (affected ?? []).flatMap((s) => {
+          const m = s.memberships as unknown as { email: string; full_name: string } | null;
+          return m ? [{ email: m.email, name: m.full_name }] : [];
+        });
         // Guests were sent the old details, so they hear too.
-        await Promise.all(
-          (await toldGuests(ctx, lunchId)).map((g) =>
-            sendLunchChanged({
-              to: g.email,
-              name: g.full_name,
-              club: ctx.club,
-              lunch: emailLunch(ctx, after),
-              changes,
-              forGuest: true,
-            })
-          )
-        );
+        const guests = (await toldGuests(ctx, lunchId)).map((g) => ({
+          email: g.email,
+          name: g.full_name,
+          fullName: `${g.full_name} (guest)`,
+          isGuest: true,
+        }));
+        await sendLunchChanged({
+          recipients: [...members, ...guests],
+          club: ctx.club,
+          lunch: emailLunch(ctx, after),
+          changes,
+        });
       }
     }
   } catch (e) {
@@ -504,22 +492,21 @@ export async function cancelLunchAction(slug: string, lunchId: string) {
     });
     if (error) throw new Error(error.message);
 
-    await Promise.all(
-      [
+    await sendLunchCancelled({
+      recipients: [
         ...((affected ?? []) as PromotedMember[]).map((p) => ({
           email: p.email,
-          full_name: p.full_name,
-        })),
-        ...guests,
-      ].map((p) =>
-        sendLunchCancelled({
-          to: p.email,
           name: p.full_name,
-          club: ctx.club,
-          lunch: emailLunch(ctx, lunch),
-        })
-      )
-    );
+        })),
+        ...guests.map((g) => ({
+          email: g.email,
+          name: g.full_name,
+          fullName: `${g.full_name} (guest)`,
+        })),
+      ],
+      club: ctx.club,
+      lunch: emailLunch(ctx, lunch),
+    });
   } catch (e) {
     err = errorMessage(e);
   }

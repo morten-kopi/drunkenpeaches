@@ -68,7 +68,7 @@ async function emailSignInCode(email: string, next: string) {
   // create a new account.
   const { data: memberships, error } = await admin
     .from("memberships")
-    .select("user_id, clubs(name)")
+    .select("user_id, club_id, clubs(name)")
     .ilike("email", ilikeExact(email))
     .in("status", ["active", "invited"])
     .not("user_id", "is", null)
@@ -101,6 +101,7 @@ async function emailSignInCode(email: string, next: string) {
     to: email,
     code: data.properties.email_otp,
     link: signInLinkUrl(data.properties.hashed_token, next),
+    clubId: membership.club_id,
     clubName: club?.name,
   });
 }
